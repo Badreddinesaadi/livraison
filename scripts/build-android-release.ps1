@@ -30,6 +30,9 @@
 .PARAMETER PrepareOnly
   Regenerate and configure the native project, then stop before Gradle runs.
 
+.PARAMETER Help
+  Show this help and exit. Also available as -h or --help.
+
 .EXAMPLE
   .\scripts\build-android-release.ps1
 
@@ -54,10 +57,19 @@ param(
   [string]$OutputDirectory = "builds/android",
 
   [Parameter(Mandatory = $false)]
-  [switch]$PrepareOnly
+  [switch]$PrepareOnly,
+
+  [Parameter(Mandatory = $false)]
+  [Alias("h")]
+  [switch]$Help
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($Help) {
+  Get-Help -Name $PSCommandPath -Detailed
+  return
+}
 
 if ([string]::IsNullOrWhiteSpace($env:NODE_ENV)) {
   $env:NODE_ENV = "production"
