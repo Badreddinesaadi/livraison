@@ -4,7 +4,8 @@ import { User } from "@/types/auth.types";
 import { onUnauthorized } from "@/utils/auth-events";
 import { queryPersister } from "@/utils/offline/persister";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, use, useEffect, type PropsWithChildren } from "react";
+import { usePostHog } from "posthog-react-native";
+import { createContext, use, useEffect, useMemo, useRef, type PropsWithChildren } from "react";
 
 const AuthContext = createContext<{
   signIn: (
@@ -36,7 +37,14 @@ export function useSession() {
 
 export function SessionProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
+  const posthog = usePostHog();
   const [[isFinished, session], setSession] = useStorageState("sessionToken");
+  // The backend only returns user_id at login; the restored current-user
+  // payload has no id and no email. Persist the analytics id so later
+  // launches can identify the same PostHog person.
+  const [[isAnalyticsIdFinished, analyticsDistinctId], setAnalyticsDistinctId] =
+    useStorageState("posthogDistinctId");
+  const lastIdentifiedKey = useRef<string | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryFn: () => {
@@ -45,6 +53,24 @@ export function SessionProvider({ children }: PropsWithChildren) {
     queryKey: ["currentUser"],
     enabled: !isFinished && !!session,
   });
+
+  // The login response only carries name + user_id; role, fonction and
+  // idDepartement arrive with the current-user refetch. Re-identify when the
+  // available person properties change so the PostHog person gets completed.
+  const personProperties = useMemo(() => {
+    if (!data) {
+      return null;
+    }
+
+    return Object.fromEntries(
+      Object.entries({
+        name: data.name,
+        role: data.role,
+        fonction: data.fonction,
+        idDepartement: data.idDepartement,
+      }).filter(([, value]) => value !== undefined && value !== null),
+    );
+  }, [data]);
 
   const signInMutation = useMutation({
     mutationFn: ({ email, password }: { email: string; password: string }) =>
@@ -55,6 +81,9 @@ export function SessionProvider({ children }: PropsWithChildren) {
       queryClient.invalidateQueries();
       queryClient.setQueryData(["currentUser"], data || null);
       setSession(data?.token || null);
+      if (data?.user_id != null) {
+        setAnalyticsDistinctId(`user_${data.user_id}`);
+      }
     },
   });
 
@@ -62,6 +91,9 @@ export function SessionProvider({ children }: PropsWithChildren) {
     queryClient.setQueryData(["currentUser"], null);
     setSession(null);
     void queryPersister.removeClient();
+    lastIdentifiedKey.current = null;
+    setAnalyticsDistinctId(null);
+    posthog.reset();
   };
 
   // Fired by the request layer on a definitive 401 (expired/invalid token).
@@ -71,8 +103,53 @@ export function SessionProvider({ children }: PropsWithChildren) {
     return onUnauthorized(() => {
       queryClient.removeQueries({ queryKey: ["currentUser"] });
       setSession(null);
+      lastIdentifiedKey.current = null;
+      setAnalyticsDistinctId(null);
+      posthog.reset();
     });
-  }, [queryClient, setSession]);
+  }, [posthog, queryClient, setSession, setAnalyticsDistinctId]);
+
+  // Fallback for sessions restored before an analytics id was persisted, or
+  // once the current-user endpoint starts returning user_id.
+  useEffect(() => {
+    if (isAnalyticsIdFinished || analyticsDistinctId || !session) {
+      return;
+    }
+    if (data?.user_id != null) {
+      setAnalyticsDistinctId(`user_${data.user_id}`);
+    }
+  }, [
+    analyticsDistinctId,
+    data,
+    isAnalyticsIdFinished,
+    session,
+    setAnalyticsDistinctId,
+  ]);
+
+  useEffect(() => {
+    if (
+      isAnalyticsIdFinished ||
+      !session ||
+      !analyticsDistinctId ||
+      !personProperties
+    ) {
+      return;
+    }
+
+    const identityKey = `${analyticsDistinctId}:${JSON.stringify(personProperties)}`;
+    if (lastIdentifiedKey.current === identityKey) {
+      return;
+    }
+
+    posthog.identify(analyticsDistinctId, personProperties);
+    lastIdentifiedKey.current = identityKey;
+  }, [
+    analyticsDistinctId,
+    isAnalyticsIdFinished,
+    personProperties,
+    posthog,
+    session,
+  ]);
 
   useEffect(() => {}, [data]);
 

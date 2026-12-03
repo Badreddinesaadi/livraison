@@ -18,7 +18,7 @@ setupOnlineManager();
 export default function Layout() {
   return (
     <PostHogProvider
-      projectToken={process.env.EXPO_PUBLIC_API_URL}
+      projectToken={process.env.EXPO_PUBLIC_POSTHOG_PROJECT_TOKEN}
       options={{
         host: "https://us.i.posthog.com",
 
