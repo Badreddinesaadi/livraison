@@ -29,10 +29,10 @@ export default function Layout() {
         sessionReplayConfig: {
           // Whether text inputs are masked. Default is true.
           // Password inputs are always masked regardless
-          maskAllTextInputs: true,
+          maskAllTextInputs: false,
 
           // Whether images are masked. Default is true.
-          maskAllImages: true,
+          maskAllImages: false,
 
           // Experimental screenshot settings (Android only, requires @posthog/react-native-plugin).
           // We recommend these values to balance performance and image quality.
