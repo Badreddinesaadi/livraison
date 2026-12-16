@@ -1,3 +1,5 @@
+import CarteClientsFiltersBottomSheetContent from "@/components/CarteClientsFiltersBottomSheetContent";
+import CarteTourneesFiltersBottomSheetContent from "@/components/CarteTourneesFiltersBottomSheetContent";
 import MultiSelectBottomSheetContent from "@/components/MultiSelectBottomSheetContent";
 import RvtDeleteConfirmBottomSheetContent from "@/components/RvtDeleteConfirmBottomSheetContent";
 import RvtRoundDeleteConfirmBottomSheetContent from "@/components/RvtRoundDeleteConfirmBottomSheetContent";
@@ -87,6 +89,10 @@ export default function StackLayout() {
         return ["30%"];
       case "rvt-round-filters":
         return ["55%"];
+      case "rvt-carte-clients-filters":
+        return ["80%"];
+      case "rvt-carte-tournees-filters":
+        return ["70%"];
       default:
         return ["50%"];
     }
@@ -100,7 +106,9 @@ export default function StackLayout() {
       sheetType === "rvt-round-edit" ||
       sheetType === "rvt-round-delete-confirm" ||
       sheetType === "rvt-round-toggle-confirm" ||
-      sheetType === "rvt-round-filters");
+      sheetType === "rvt-round-filters" ||
+      sheetType === "rvt-carte-clients-filters" ||
+      sheetType === "rvt-carte-tournees-filters");
 
   const { top, bottom } = useSafeAreaInsets();
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -323,6 +331,10 @@ export default function StackLayout() {
           />
         ) : sheetType === "rvt-round-filters" ? (
           <RvtRoundFiltersBottomSheetContent />
+        ) : sheetType === "rvt-carte-clients-filters" ? (
+          <CarteClientsFiltersBottomSheetContent />
+        ) : sheetType === "rvt-carte-tournees-filters" ? (
+          <CarteTourneesFiltersBottomSheetContent />
         ) : (
           <View style={styles.sheetFallback}>
             <Text style={styles.sheetFallbackText}>

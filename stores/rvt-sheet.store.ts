@@ -1,3 +1,4 @@
+import { Round } from "@/types/rvt.types";
 import { create } from "zustand";
 
 export type RvtOption = {
@@ -14,6 +15,8 @@ type SheetType =
   | "rvt-round-delete-confirm"
   | "rvt-round-toggle-confirm"
   | "rvt-round-filters"
+  | "rvt-carte-clients-filters"
+  | "rvt-carte-tournees-filters"
   | null;
 
 type SelectConfig = {
@@ -70,6 +73,36 @@ type RoundFiltersConfig = {
   onReset: () => void;
 };
 
+export type CarteClientsTypeFilter = "all" | "client" | "prospect";
+export type CarteClientsStatusFilter =
+  | "all"
+  | "located"
+  | "pending"
+  | "stale"
+  | "not_found";
+
+type CarteClientsFiltersConfig = {
+  initialType: CarteClientsTypeFilter;
+  initialStatus: CarteClientsStatusFilter;
+  initialShowVisits: boolean;
+  initialFrom: string;
+  initialTo: string;
+  onApply: (values: {
+    type: CarteClientsTypeFilter;
+    status: CarteClientsStatusFilter;
+    showVisits: boolean;
+    from: string;
+    to: string;
+  }) => void;
+  onReset: () => void;
+};
+
+type CarteTourneesFiltersConfig = {
+  rounds: Round[];
+  selectedRoundId: string | null;
+  onApply: (roundId: string) => void;
+};
+
 type VisitDeleteHandler = (visitId: string) => void;
 
 type RvtSheetState = {
@@ -84,6 +117,8 @@ type RvtSheetState = {
   roundDeleteConfig: RoundDeleteConfig | null;
   roundToggleConfig: RoundToggleConfig | null;
   roundFiltersConfig: RoundFiltersConfig | null;
+  carteClientsFiltersConfig: CarteClientsFiltersConfig | null;
+  carteTourneesFiltersConfig: CarteTourneesFiltersConfig | null;
   isRoundDeletePending: boolean;
   isSheetOpen: boolean;
 
@@ -119,6 +154,17 @@ type RvtSheetState = {
     to: Date | null,
   ) => void;
   resetRoundFilters: () => void;
+  openCarteClientsFilters: (config: CarteClientsFiltersConfig) => void;
+  applyCarteClientsFilters: (values: {
+    type: CarteClientsTypeFilter;
+    status: CarteClientsStatusFilter;
+    showVisits: boolean;
+    from: string;
+    to: string;
+  }) => void;
+  resetCarteClientsFilters: () => void;
+  openCarteTourneesFilters: (config: CarteTourneesFiltersConfig) => void;
+  applyCarteTourneesFilters: (roundId: string) => void;
   closeSheet: () => void;
 };
 
@@ -134,6 +180,8 @@ export const useRvtSheetStore = create<RvtSheetState>((set, get) => ({
   roundDeleteConfig: null,
   roundToggleConfig: null,
   roundFiltersConfig: null,
+  carteClientsFiltersConfig: null,
+  carteTourneesFiltersConfig: null,
   isRoundDeletePending: false,
   isSheetOpen: false,
 
@@ -303,6 +351,57 @@ export const useRvtSheetStore = create<RvtSheetState>((set, get) => ({
       state.roundFiltersConfig?.onReset();
       if (get().sheetType === "rvt-round-filters") {
         return { roundFiltersConfig: null, isSheetOpen: false };
+      }
+      return {};
+    }),
+  openCarteClientsFilters: (config) =>
+    set({
+      sheetType: "rvt-carte-clients-filters",
+      carteClientsFiltersConfig: { ...config },
+      carteTourneesFiltersConfig: null,
+      roundFiltersConfig: null,
+      selectConfig: null,
+      multiSelectConfig: null,
+      roundEditConfig: null,
+      roundDeleteConfig: null,
+      roundToggleConfig: null,
+      isVisitDeletePending: false,
+      isRoundDeletePending: false,
+      isSheetOpen: true,
+    }),
+  applyCarteClientsFilters: (values) =>
+    set((state) => {
+      state.carteClientsFiltersConfig?.onApply(values);
+      return {};
+    }),
+  resetCarteClientsFilters: () =>
+    set((state) => {
+      state.carteClientsFiltersConfig?.onReset();
+      if (get().sheetType === "rvt-carte-clients-filters") {
+        return { carteClientsFiltersConfig: null, isSheetOpen: false };
+      }
+      return {};
+    }),
+  openCarteTourneesFilters: (config) =>
+    set({
+      sheetType: "rvt-carte-tournees-filters",
+      carteTourneesFiltersConfig: { ...config },
+      carteClientsFiltersConfig: null,
+      roundFiltersConfig: null,
+      selectConfig: null,
+      multiSelectConfig: null,
+      roundEditConfig: null,
+      roundDeleteConfig: null,
+      roundToggleConfig: null,
+      isVisitDeletePending: false,
+      isRoundDeletePending: false,
+      isSheetOpen: true,
+    }),
+  applyCarteTourneesFilters: (roundId) =>
+    set((state) => {
+      state.carteTourneesFiltersConfig?.onApply(roundId);
+      if (get().sheetType === "rvt-carte-tournees-filters") {
+        return { carteTourneesFiltersConfig: null, isSheetOpen: false };
       }
       return {};
     }),

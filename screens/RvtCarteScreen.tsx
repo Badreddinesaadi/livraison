@@ -10,6 +10,7 @@ import { canAccessCarteModule } from "@/constants/permissions";
 import { PRIMARY } from "@/constants/theme";
 import { startBackgroundGeocode } from "@/services/geocode-clients";
 import { useSession } from "@/stores/auth.store";
+import { useRvtSheetStore } from "@/stores/rvt-sheet.store";
 import {
   GeoClient,
   RoundMapPoint,
@@ -18,17 +19,12 @@ import {
 import { Round } from "@/types/rvt.types";
 import { formatDateLabel } from "@/utils/rvt-format";
 import { FontAwesome5 } from "@expo/vector-icons";
-import DateTimePicker, {
-  DateTimePickerAndroid,
-} from "@react-native-community/datetimepicker";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -90,30 +86,17 @@ const locationLevelLabel = (level: GeoClient["locationLevel"]) => {
   }
 };
 
-const FilterChip = ({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) => (
-  <Pressable
-    onPress={onPress}
-    style={[styles.chip, active && styles.chipActive]}
-  >
-    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-      {label}
-    </Text>
-  </Pressable>
-);
-
 export default function RvtCarteScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useSession();
   const canAccess = canAccessCarteModule(user);
+  const openCarteClientsFilters = useRvtSheetStore(
+    (s) => s.openCarteClientsFilters,
+  );
+  const openCarteTourneesFilters = useRvtSheetStore(
+    (s) => s.openCarteTourneesFilters,
+  );
 
   const [segment, setSegment] = useState<CarteSegment>("clients");
   const [recenterSignal, setRecenterSignal] = useState(0);
@@ -127,10 +110,6 @@ export default function RvtCarteScreen() {
   const [fromDate, setFromDate] = useState(initialRange.from);
   const [toDate, setToDate] = useState(initialRange.to);
   const [selectedClient, setSelectedClient] = useState<GeoClient | null>(null);
-  const [iosPicker, setIosPicker] = useState<{
-    field: "from" | "to";
-    value: Date;
-  } | null>(null);
 
   const clientsQuery = useQuery({
     queryKey: ["carte", "clients"],
@@ -215,40 +194,43 @@ export default function RvtCarteScreen() {
     [locatedClients, segment],
   );
 
-  const applyDate = useCallback(
-    (field: "from" | "to", date: Date) => {
-      const iso = toDateInput(date);
-      if (field === "from") {
-        setFromDate(iso);
-        if (iso > toDate) setToDate(iso);
-      } else {
-        setToDate(iso);
-        if (iso < fromDate) setFromDate(iso);
-      }
-    },
-    [fromDate, toDate],
-  );
+  const appliedClientFiltersCount =
+    (typeFilter !== "all" ? 1 : 0) +
+    (statusFilter !== "all" ? 1 : 0) +
+    (showVisits ? 1 : 0);
 
-  const openDatePicker = useCallback(
-    (field: "from" | "to") => {
-      const current = new Date(
-        `${field === "from" ? fromDate : toDate}T00:00:00`,
-      );
-      if (Platform.OS === "android") {
-        DateTimePickerAndroid.open({
-          value: current,
-          mode: "date",
-          display: "default",
-          onChange: (_event, date) => {
-            if (date) applyDate(field, date);
-          },
-        });
-      } else {
-        setIosPicker({ field, value: current });
-      }
-    },
-    [applyDate, fromDate, toDate],
-  );
+  const handleOpenClientsFilters = useCallback(() => {
+    openCarteClientsFilters({
+      initialType: typeFilter,
+      initialStatus: statusFilter,
+      initialShowVisits: showVisits,
+      initialFrom: fromDate,
+      initialTo: toDate,
+      onApply: (values) => {
+        setTypeFilter(values.type);
+        setStatusFilter(values.status);
+        setShowVisits(values.showVisits);
+        setFromDate(values.from);
+        setToDate(values.to);
+      },
+      onReset: () => {
+        setTypeFilter("all");
+        setStatusFilter("all");
+        setShowVisits(false);
+        setFromDate(initialRange.from);
+        setToDate(initialRange.to);
+      },
+    });
+  }, [
+    fromDate,
+    initialRange.from,
+    initialRange.to,
+    openCarteClientsFilters,
+    showVisits,
+    statusFilter,
+    toDate,
+    typeFilter,
+  ]);
 
   const visitsQuery = useQuery({
     queryKey: ["carte", "visits", fromDate, toDate],
@@ -312,6 +294,23 @@ export default function RvtCarteScreen() {
     const next = openRound ?? rounds[0];
     return next ? String(next.id) : null;
   }, [rounds, selectedRoundId]);
+
+  const selectedRound = useMemo(
+    () =>
+      rounds.find((r) => String(r.id) === String(effectiveRoundId)) ?? null,
+    [effectiveRoundId, rounds],
+  );
+
+  const handleOpenTourneesFilters = useCallback(() => {
+    openCarteTourneesFilters({
+      rounds,
+      selectedRoundId: effectiveRoundId,
+      onApply: (roundId) => {
+        setSelectedRoundId(roundId);
+        setSelectedPoint(null);
+      },
+    });
+  }, [effectiveRoundId, openCarteTourneesFilters, rounds]);
 
   const roundMapQuery = useQuery({
     queryKey: ["carte", "round", effectiveRoundId],
@@ -482,64 +481,44 @@ export default function RvtCarteScreen() {
       {segment === "clients" ? (
         <View style={styles.flex}>
           <View style={styles.controlsCard}>
-            <View style={styles.searchWrap}>
-              <FontAwesome5 name="search" size={12} color="#9aa3b2" />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Société, ville, adresse, téléphone..."
-                placeholderTextColor="#9aa3b2"
-                style={styles.searchInput}
-                returnKeyType="search"
-              />
-              {search.length ? (
-                <Pressable onPress={() => setSearch("")} hitSlop={8}>
-                  <FontAwesome5 name="times" size={12} color="#9aa3b2" />
-                </Pressable>
-              ) : null}
+            <View style={styles.searchRow}>
+              <View style={styles.searchWrap}>
+                <FontAwesome5 name="search" size={12} color="#9aa3b2" />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Société, ville, adresse, téléphone..."
+                  placeholderTextColor="#9aa3b2"
+                  style={styles.searchInput}
+                  returnKeyType="search"
+                />
+                {search.length ? (
+                  <Pressable onPress={() => setSearch("")} hitSlop={8}>
+                    <FontAwesome5 name="times" size={12} color="#9aa3b2" />
+                  </Pressable>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={handleOpenClientsFilters}
+                style={styles.filterButton}
+                hitSlop={6}
+              >
+                {appliedClientFiltersCount > 0 ? (
+                  <View style={styles.filterBadge}>
+                    <Text style={styles.filterBadgeText}>
+                      {appliedClientFiltersCount}
+                    </Text>
+                  </View>
+                ) : null}
+                <FontAwesome5
+                  name="filter"
+                  size={15}
+                  color={
+                    appliedClientFiltersCount > 0 ? PRIMARY : "#7a8496"
+                  }
+                />
+              </Pressable>
             </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              <FilterChip
-                label="Tous"
-                active={typeFilter === "all"}
-                onPress={() => setTypeFilter("all")}
-              />
-              <FilterChip
-                label="Clients"
-                active={typeFilter === "client"}
-                onPress={() => setTypeFilter("client")}
-              />
-              <FilterChip
-                label="Prospects"
-                active={typeFilter === "prospect"}
-                onPress={() => setTypeFilter("prospect")}
-              />
-              <View style={styles.chipDivider} />
-              <FilterChip
-                label="Localisés"
-                active={statusFilter === "located"}
-                onPress={() => setStatusFilter("located")}
-              />
-              <FilterChip
-                label="À localiser"
-                active={statusFilter === "pending"}
-                onPress={() => setStatusFilter("pending")}
-              />
-              <FilterChip
-                label="Obsolètes"
-                active={statusFilter === "stale"}
-                onPress={() => setStatusFilter("stale")}
-              />
-              <FilterChip
-                label="Introuvables"
-                active={statusFilter === "not_found"}
-                onPress={() => setStatusFilter("not_found")}
-              />
-            </ScrollView>
             <View style={styles.statsRow}>
               <Text style={styles.statsText} numberOfLines={1}>
                 {filteredClients.length} résultat
@@ -551,53 +530,13 @@ export default function RvtCarteScreen() {
                   : ""}
                 {pendingCount > 0 ? ` · ${pendingCount} sans position` : ""}
               </Text>
-              <Pressable
-                onPress={() => setShowVisits((v) => !v)}
-                style={[
-                  styles.visitsToggle,
-                  showVisits && styles.visitsToggleActive,
-                ]}
-              >
-                <FontAwesome5
-                  name="flag"
-                  size={10}
-                  color={showVisits ? "#fff" : VISIT_COLOR}
-                  solid
-                />
-                <Text
-                  style={[
-                    styles.visitsToggleText,
-                    showVisits && styles.visitsToggleTextActive,
-                  ]}
-                >
-                  Visites
-                </Text>
-              </Pressable>
             </View>
             {showVisits ? (
-              <View style={styles.visitsRow}>
-                <Pressable
-                  onPress={() => openDatePicker("from")}
-                  style={styles.dateButton}
-                >
-                  <FontAwesome5 name="calendar-alt" size={11} color={PRIMARY} />
-                  <Text style={styles.dateButtonText}>
-                    Du {formatDateFr(fromDate)}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => openDatePicker("to")}
-                  style={styles.dateButton}
-                >
-                  <FontAwesome5
-                    name="calendar-check"
-                    size={11}
-                    color={PRIMARY}
-                  />
-                  <Text style={styles.dateButtonText}>
-                    Au {formatDateFr(toDate)}
-                  </Text>
-                </Pressable>
+              <View style={styles.visitsSummaryRow}>
+                <FontAwesome5 name="flag" size={10} color={VISIT_COLOR} solid />
+                <Text style={styles.visitsSummaryText} numberOfLines={1}>
+                  Visites du {formatDateFr(fromDate)} au {formatDateFr(toDate)}
+                </Text>
                 <Text style={styles.visitCountText}>
                   {visitsQuery.isFetching
                     ? "Chargement..."
@@ -736,42 +675,29 @@ export default function RvtCarteScreen() {
       ) : (
         <View style={styles.flex}>
           <View style={styles.controlsCard}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
+            <Pressable
+              onPress={handleOpenTourneesFilters}
+              style={styles.tourneeSelector}
             >
-              {roundsQuery.isLoading ? (
-                <Text style={styles.statsText}>Chargement des tournées...</Text>
-              ) : rounds.length === 0 ? (
-                <Text style={styles.statsText}>Aucune tournée disponible</Text>
-              ) : (
-                rounds.map((round) => {
-                  const active =
-                    String(round.id) === String(effectiveRoundId);
-                  return (
-                    <Pressable
-                      key={String(round.id)}
-                      onPress={() => {
-                        setSelectedRoundId(String(round.id));
-                        setSelectedPoint(null);
-                      }}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          active && styles.chipTextActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {round.nom || `Tournée #${round.id}`}
-                      </Text>
-                    </Pressable>
-                  );
-                })
-              )}
-            </ScrollView>
+              <View style={styles.tourneeSelectorIcon}>
+                <FontAwesome5 name="route" size={12} color={PRIMARY} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.tourneeSelectorLabel}>
+                  {selectedRound
+                    ? `Tournée · ${selectedRound.status === "open" ? "En cours" : "Clôturée"}`
+                    : "Tournée"}
+                </Text>
+                <Text style={styles.tourneeSelectorValue} numberOfLines={1}>
+                  {roundsQuery.isLoading
+                    ? "Chargement des tournées..."
+                    : selectedRound
+                      ? selectedRound.nom || `Tournée #${selectedRound.id}`
+                      : "Aucune tournée disponible"}
+                </Text>
+              </View>
+              <FontAwesome5 name="chevron-down" size={12} color="#98a1b0" />
+            </Pressable>
             <View style={styles.statsRow}>
               <Text style={styles.statsText} numberOfLines={1}>
                 {roundData
@@ -913,43 +839,6 @@ export default function RvtCarteScreen() {
           ) : null}
         </View>
       )}
-
-      <Modal
-        transparent
-        visible={Boolean(iosPicker)}
-        animationType="slide"
-        onRequestClose={() => setIosPicker(null)}
-      >
-        <Pressable
-          style={styles.pickerBackdrop}
-          onPress={() => setIosPicker(null)}
-        >
-          <View style={styles.pickerCard}>
-            <Text style={styles.pickerTitle}>
-              {iosPicker?.field === "from" ? "Date de début" : "Date de fin"}
-            </Text>
-            {iosPicker ? (
-              <DateTimePicker
-                value={iosPicker.value}
-                mode="date"
-                display="spinner"
-                onChange={(_event, date) => {
-                  if (date) {
-                    applyDate(iosPicker.field, date);
-                    setIosPicker(null);
-                  }
-                }}
-              />
-            ) : null}
-            <Pressable
-              onPress={() => setIosPicker(null)}
-              style={styles.pickerClose}
-            >
-              <Text style={styles.pickerCloseText}>Fermer</Text>
-            </Pressable>
-          </View>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -1011,7 +900,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 6,
   },
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   searchWrap: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#f4f6f8",
@@ -1025,6 +920,71 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#11181C",
     paddingVertical: 0,
+  },
+  filterButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#f4f6f8",
+  },
+  filterBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: PRIMARY,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  filterBadgeText: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "800",
+  },
+  visitsSummaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  visitsSummaryText: {
+    flex: 1,
+    fontSize: 11,
+    color: "#4b5563",
+  },
+  tourneeSelector: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#eee",
+    backgroundColor: "#fff",
+  },
+  tourneeSelectorIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: PRIMARY + "14",
+  },
+  tourneeSelectorLabel: {
+    fontSize: 11,
+    color: "#7a8496",
+    fontWeight: "600",
+  },
+  tourneeSelectorValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1a1a2e",
+    marginTop: 1,
   },
   chipsRow: {
     gap: 6,
