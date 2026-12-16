@@ -1,0 +1,714 @@
+openapi: 3.1.0
+info:
+  title: API SDKWOOD — Cartographie des clients et des tournées
+  version: 1.0.0
+  license:
+    name: Propriétaire
+    identifier: LicenseRef-Proprietary
+  description: |
+    Contrat HTTP du module **Cartographie** de l'application SDKWOOD :
+    carte d'une tournée commerciale, carte des visites sur une période et
+    position géographique des clients/prospects.
+
+    ## Décisions de contrat
+    - Les positions des clients/prospects sont **détenues et stockées par le
+      backend**. La cartographie est en lecture seule : il n'existe aucun point
+      d'entrée d'enregistrement manuel de position. Le géocodage serveur par lot
+      est déclenché via `GET /api/users/geocode_clients.php`, qui alimente la
+      table `mapp_client_geo` (les positions `manuel` ne sont jamais écrasées).
+    - Tous les points d'entrée cartographiques exigent la permission
+      **« géographie client »** avec l'option `LIST`.
+    - Les données sont filtrées côté serveur selon le périmètre de visibilité
+      de l'utilisateur authentifié (commercial courant ou administrateur).
+    - `GET /api/users/clients.php` reste rétrocompatible sans paramètre. Le
+      mode carte s'active avec `withGeography=true` et retourne à la fois les
+      **clients et les prospects**, enrichis des champs de géolocalisation.
+    - La détection de position obsolète repose sur un hash d'adresse calculé
+      côté serveur (comparaison entre l'adresse actuelle du client et celle
+      utilisée lors du calcul de la position). Le champ `coordinatesStale`
+      signale le résultat ; les marqueurs obsolètes restent affichés avec un
+      avertissement dans l'application.
+    - Les identifiants conservent les conventions existantes :
+      `ErpClient.id` est un entier, tandis que les identifiants de client des
+      visites (`clientId` dans `RoundMapPoint` / `VisitMapPoint`) sont des
+      chaînes, comme `VisitReport.client.id`.
+
+    ## Points d'entrée existants réutilisés sans modification
+    - `GET /api/rounds/rounds.php?id={roundId}` : détail de la tournée.
+    - `GET /api/rounds/visits.php?roundId={roundId}` : liste des visites
+      (écrans de liste et de détail existants).
+
+    ## Enveloppe des réponses
+    Toutes les réponses réussies utilisent une enveloppe commune :
+      - `status` : booléen, `true` si l'opération a réussi, `false` sinon ;
+      - `data` : contient les données retournées (objet ou tableau).
+
+    Les erreurs utilisent `{ "status": false, "code": "...", "message": "...", ... }`.
+
+    L'intégration ERP et le calcul interne des positions sont des
+    préoccupations internes du serveur et ne sont pas exposés par ce contrat.
+    L'API attend un jeton pré-émis dans l'en-tête `auth_token`.
+servers:
+  - url: http://{backendHost}
+    description: Backend PHP SDKBOARD (développement local)
+    variables:
+      backendHost:
+        default: localhost:8075
+        description: Hôte et port du back-office SDKBOARD (ex. localhost:8075)
+  - url: https://{apiHost}/api/v1
+    description: Serveur d'API (production)
+    variables:
+      apiHost:
+        default: api.sdkwood.ma
+        description: Nom d'hôte public de l'API
+  - url: http://{localHost}:3001/api/v1
+    description: Développement local
+    variables:
+      localHost:
+        default: 127.0.0.1
+        description: Nom d'hôte local de l'API
+tags:
+  - name: Clients
+    description: Clients et prospects ERP avec géolocalisation
+  - name: Tournées
+    description: Carte d'une tournée commerciale
+  - name: Visites
+    description: Points GPS des visites sur une période
+security:
+  - authToken: []
+paths:
+  /api/users/clients.php:
+    get:
+      tags: [Clients]
+      operationId: listClients
+      summary: Récupérer les clients ERP (et prospects géolocalisés)
+      description: |
+        Sans paramètre, comportement inchangé : liste complète des clients ERP
+        triée par raison sociale, sans pagination.
+
+        Avec `withGeography=true` : retourne les clients **et les prospects**,
+        enrichis des champs de géolocalisation détenus par le backend. Exige la
+        permission « géographie client » (option `LIST`) ; retourne 403 sinon.
+        Le filtrage de visibilité commerciale est appliqué côté serveur.
+      parameters:
+        - name: withGeography
+          in: query
+          required: false
+          description: |
+            Inclut les prospects et les champs de géolocalisation
+            (`type`, `latitude`, `longitude`, `locationLevel`,
+            `coordinatesStale`, `locationUpdatedAt`).
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Liste des clients (et prospects si `withGeography=true`)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, data]
+                properties:
+                  status:
+                    type: boolean
+                    description: true si l'opération a réussi, false sinon.
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ErpClient"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+        "403":
+          $ref: "#/components/responses/Interdit"
+
+  /api/users/geocode_clients.php:
+    get:
+      tags: [Clients]
+      operationId: geocodeClients
+      summary: Géocoder par lot les clients et prospects en attente
+      description: |
+        Déclenche un passage de géocodage côté serveur : traite jusqu'à `limit`
+        clients/prospects sans position ou dont l'adresse a changé (hash
+        différent), puis enregistre le résultat dans `mapp_client_geo`. Les
+        positions `manuel` ne sont jamais écrasées. Utilise Nominatim
+        (OpenStreetMap), restreint au Maroc, avec une pause d'environ 1 seconde
+        entre les requêtes et un verrou empêchant deux passages simultanés.
+
+        Exige la permission « géographie client » (option `LIST`). Retourne le
+        journal texte du passage dans `data.log` ; l'application mobile peut
+        appeler ce point d'entrée en arrière-plan et journaliser `data.log`.
+
+        `totalATraiter` est le nombre total restant à traiter **avant** ce
+        passage. Appeler le point d'entrée tant que `totalATraiter > 0` vide la
+        file.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: |
+            Nombre maximum de clients/prospects traités pendant ce passage.
+            Les valeurs hors bornes sont ramenées dans l'intervalle 1–50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: retry
+          in: query
+          required: false
+          description: |
+            Si `1`, retente également les clients actuellement marqués
+            `introuvable`.
+          schema:
+            type: integer
+            enum: [0, 1]
+            default: 0
+      responses:
+        "200":
+          description: Résultat du passage de géocodage
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, data]
+                properties:
+                  status:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/GeocodeClientsBatch"
+              examples:
+                empty:
+                  summary: Rien à traiter
+                  value:
+                    status: true
+                    data:
+                      totalATraiter: 0
+                      limit: 50
+                      log: "À traiter : 0 (ce passage : 0)\n"
+                batch:
+                  summary: Passage avec 50 clients traités
+                  value:
+                    status: true
+                    data:
+                      totalATraiter: 1787
+                      limit: 50
+                      log: |
+                        À traiter : 1787 (ce passage : 50)
+                        #1161 : ville
+                        #1162 : ville
+                        Terminé. adresse=0, ville=50, introuvable=0
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+        "403":
+          $ref: "#/components/responses/Interdit"
+        "405":
+          description: Méthode HTTP non autorisée (seule la méthode GET est acceptée)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Erreur serveur pendant le géocodage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/rounds/map.php:
+    get:
+      tags: [Tournées]
+      operationId: getRoundMap
+      summary: Données cartographiques d'une tournée
+      description: |
+        Retourne une tournée et ses visites localisées, ordonnées par
+        `startedAt` croissant, ainsi que la liste des visites sans coordonnées
+        exploitables. Pas de pagination : une tournée contient un nombre limité
+        de visites.
+
+        Exige la permission « géographie client » (option `LIST`). Les données
+        respectent le périmètre de visibilité commercial de l'utilisateur.
+      parameters:
+        - name: roundId
+          in: query
+          required: true
+          description: Identifiant de la tournée
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tournée et points cartographiques
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, data]
+                properties:
+                  status:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RoundMapData"
+              example:
+                status: true
+                data:
+                  round:
+                    id: "12"
+                    commercialId: "5"
+                    nom: "Tournée Casablanca"
+                    startedAt: "2026-12-15T08:00:00Z"
+                    closedAt: null
+                    status: open
+                    visitCount: 2
+                    syncStatus: synced
+                  points:
+                    - visitId: "55"
+                      clientId: "1507"
+                      clientName: "Société X"
+                      city: "Casablanca"
+                      startedAt: "2026-12-15T09:15:00Z"
+                      completedAt: "2026-12-15T09:42:00Z"
+                      locationStatus: GPS_VALIDATED
+                      latitude: 33.5731
+                      longitude: -7.5898
+                      accuracy: 12
+                      cityFromGps: "Casablanca"
+                      results: ["Commande"]
+                  unlocated:
+                    - visitId: "56"
+                      clientId: "1512"
+                      clientName: "Société Y"
+                      city: "Rabat"
+                      startedAt: "2026-12-15T11:05:00Z"
+                      locationStatus: GPS_UNAVAILABLE
+                      reason: gps_unavailable
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+        "403":
+          $ref: "#/components/responses/Interdit"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "422":
+          $ref: "#/components/responses/ErreurValidation"
+
+  /api/rounds/visits_map.php:
+    get:
+      tags: [Visites]
+      operationId: getVisitsMap
+      summary: Points GPS des visites sur une période
+      description: |
+        Retourne les visites de la période, tous rounds confondus, avec leur
+        position GPS lorsqu'elle est exploitable. Utilisé pour la carte
+        clients/prospects avec filtre de dates.
+
+        Exige la permission « géographie client » (option `LIST`). Les visites
+        respectent le périmètre de visibilité commercial de l'utilisateur.
+        `from` doit être antérieur ou égal à `to` (422 sinon).
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Date de début (incluse), format YYYY-MM-DD
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Date de fin (incluse), format YYYY-MM-DD
+          schema:
+            type: string
+            format: date
+        - name: clientId
+          in: query
+          description: |
+            Filtrer par identifiant client (chaîne, comme
+            `VisitReport.client.id`)
+          schema:
+            type: string
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: commercialId
+          in: query
+          description: |
+            Filtre commercial. Contraint côté serveur au commercial courant si
+            l'utilisateur est restreint à ses propres données.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Points GPS des visites de la période
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, data]
+                properties:
+                  status:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VisitMapPoint"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+        "403":
+          $ref: "#/components/responses/Interdit"
+        "422":
+          $ref: "#/components/responses/ErreurValidation"
+
+components:
+  securitySchemes:
+    authToken:
+      type: apiKey
+      in: header
+      name: auth_token
+      description: Jeton d'application pré-émis. L'émission du jeton est en dehors de cette API.
+
+  responses:
+    RequeteInvalide:
+      description: Requête malformée
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NonAutorise:
+      description: Jeton `auth_token` manquant ou invalide
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Interdit:
+      description: Permission « géographie client » (LIST) requise ou client hors périmètre
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Introuvable:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ErreurValidation:
+      description: Validation métier en échec
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [status, code, message]
+      properties:
+        status:
+          type: boolean
+          description: Toujours `false` pour une erreur.
+          example: false
+        code:
+          type: string
+          description: Code machine de l'erreur
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          description: Message lisible de l'erreur
+        details:
+          type: object
+          description: Détails complémentaires de l'erreur
+          additionalProperties: true
+        requestId:
+          type: string
+          description: Identifiant de corrélation de la requête
+
+    GPSStatus:
+      type: string
+      description: Statut de la capture GPS
+      enum: [GPS_VALIDATED, GPS_APPROXIMATE, GPS_UNAVAILABLE]
+
+    VisitResult:
+      type: string
+      description: Résultat d'une visite
+      enum:
+        [
+          Commande,
+          Devis,
+          Échantillon,
+          Tarif,
+          Relance,
+          Prospection,
+          Réclamation,
+          RAS,
+        ]
+
+    RoundStatus:
+      type: string
+      description: Statut d'une tournée
+      enum: [open, closed]
+
+    SyncStatus:
+      type: string
+      description: Statut de synchronisation serveur ou ERP
+      enum: [draft, pending_sync, synced, sync_error]
+
+    Round:
+      type: object
+      additionalProperties: false
+      required: [id, commercialId, startedAt, status, visitCount, syncStatus]
+      properties:
+        id:
+          type: string
+          description: Identifiant de la tournée
+        commercialId:
+          type: string
+          description: Identifiant du commercial
+        nom:
+          type: [string, "null"]
+          description: Nom de la tournée
+        startedAt:
+          type: string
+          format: date-time
+          description: Date de début de la tournée
+        closedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Date de clôture de la tournée
+        status:
+          $ref: "#/components/schemas/RoundStatus"
+        visitCount:
+          type: integer
+          minimum: 0
+          description: Nombre de visites enregistrées
+        syncStatus:
+          $ref: "#/components/schemas/SyncStatus"
+
+    LocationLevel:
+      type: string
+      description: Niveau de précision de la position stockée par le backend
+      enum: [adresse, ville, manuel, introuvable]
+
+    ErpClient:
+      type: object
+      additionalProperties: false
+      required: [id, societe, ville, telephone, adresse]
+      description: |
+        Client ou prospect issu du répertoire ERP. Les champs de géolocalisation
+        (`type`, `latitude`, `longitude`, `locationLevel`, `coordinatesStale`,
+        `locationUpdatedAt`) sont retournés uniquement avec
+        `withGeography=true`.
+      properties:
+        id:
+          type: integer
+          description: Identifiant du client (entier, convention ErpClient)
+          example: 1507
+        type:
+          type: string
+          enum: [client, prospect]
+          description: Type de tiers (retourné en mode géolocalisation)
+        societe:
+          type: string
+          description: Raison sociale du client
+          example: " DIVERS"
+        ville:
+          type: string
+          example: ""
+        telephone:
+          type: string
+          example: ""
+        adresse:
+          type: string
+          example: ""
+        commercial_nom:
+          type: string
+          description: Nom du commercial affecté
+        categorie_client:
+          type: string
+          description: Catégorie du client
+        activite_nom:
+          type: string
+          description: Nom de l'activité du client
+        latitude:
+          type: [number, "null"]
+          format: double
+          minimum: -90
+          maximum: 90
+          description: Latitude de la position détenue par le backend
+        longitude:
+          type: [number, "null"]
+          format: double
+          minimum: -180
+          maximum: 180
+          description: Longitude de la position détenue par le backend
+        locationLevel:
+          description: Niveau de précision de la position stockée
+          oneOf:
+            - $ref: "#/components/schemas/LocationLevel"
+            - type: "null"
+        coordinatesStale:
+          type: boolean
+          default: false
+          description: |
+            true si l'adresse actuelle du client diffère de celle utilisée pour
+            calculer la position (hash d'adresse différent) ; false si la
+            position est à jour.
+        locationUpdatedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Date de dernière mise à jour de la position
+
+    RoundMapData:
+      type: object
+      additionalProperties: false
+      required: [round, points, unlocated]
+      properties:
+        round:
+          $ref: "#/components/schemas/Round"
+        points:
+          type: array
+          description: Visites localisées, triées par startedAt croissant
+          items:
+            $ref: "#/components/schemas/RoundMapPoint"
+        unlocated:
+          type: array
+          description: Visites sans coordonnées exploitables
+          items:
+            $ref: "#/components/schemas/UnlocatedVisit"
+
+    RoundMapPoint:
+      type: object
+      additionalProperties: false
+      required:
+        [visitId, clientId, clientName, city, startedAt, locationStatus, latitude, longitude]
+      properties:
+        visitId:
+          type: string
+        clientId:
+          type: string
+          description: Même identifiant que VisitReport.client.id (chaîne)
+        clientName:
+          type: string
+        city:
+          type: [string, "null"]
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+        locationStatus:
+          $ref: "#/components/schemas/GPSStatus"
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        accuracy:
+          type: [number, "null"]
+        cityFromGps:
+          type: [string, "null"]
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisitResult"
+
+    UnlocatedVisit:
+      type: object
+      additionalProperties: false
+      required: [visitId, clientId, clientName, startedAt, locationStatus, reason]
+      properties:
+        visitId:
+          type: string
+        clientId:
+          type: string
+          description: Même identifiant que VisitReport.client.id (chaîne)
+        clientName:
+          type: string
+        city:
+          type: [string, "null"]
+        startedAt:
+          type: string
+          format: date-time
+        locationStatus:
+          $ref: "#/components/schemas/GPSStatus"
+        reason:
+          type: string
+          enum: [missing_coordinates, invalid_coordinates, gps_unavailable]
+
+    VisitMapPoint:
+      type: object
+      additionalProperties: false
+      required:
+        [visitId, roundId, clientId, clientName, visitedAt, locationStatus]
+      properties:
+        visitId:
+          type: string
+        roundId:
+          type: string
+        clientId:
+          type: string
+          description: Même identifiant que VisitReport.client.id (chaîne)
+        clientName:
+          type: string
+        city:
+          type: [string, "null"]
+        commercialId:
+          type: [string, "null"]
+        commercialName:
+          type: [string, "null"]
+        visitedAt:
+          type: string
+          format: date-time
+        locationStatus:
+          $ref: "#/components/schemas/GPSStatus"
+        latitude:
+          type: [number, "null"]
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: [number, "null"]
+          format: double
+          minimum: -180
+          maximum: 180
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisitResult"
+
+    GeocodeClientsBatch:
+      type: object
+      additionalProperties: false
+      required: [totalATraiter, limit, log]
+      properties:
+        totalATraiter:
+          type: integer
+          minimum: 0
+          description: |
+            Nombre total de clients/prospects restant à traiter avant ce passage.
+          example: 1787
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: Limite effective appliquée à ce passage (après bornage).
+          example: 50
+        log:
+          type: string
+          description: Journal texte du passage, lignes séparées par des sauts de ligne.
+          example: "À traiter : 0 (ce passage : 0)\n"

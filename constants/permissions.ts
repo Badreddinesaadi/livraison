@@ -189,3 +189,21 @@ export const canAccessRapportVisiteModule = (user: User | null | undefined) => {
     RAPPORT_VISITE_ACTIONS,
   );
 };
+
+export const hasGeographieClientPermission = (
+  user: User | null | undefined,
+  action: PermissionAction = "LIST",
+) => {
+  const permissions = user?.permission as
+    | Record<string, PermissionAction[] | undefined>
+    | undefined;
+  if (!permissions) return false;
+  const key = Object.keys(permissions).find(
+    (item) => item.trim().toLowerCase() === "geographie client",
+  );
+  return key ? permissions[key]?.includes(action) === true : false;
+};
+
+export const canAccessCarteModule = (user: User | null | undefined) => {
+  return hasGeographieClientPermission(user, "LIST");
+};

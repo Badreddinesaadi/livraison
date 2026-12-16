@@ -32,7 +32,8 @@ type Permissions = {
     | "rapport qualite"
     | "demande de transfert"
     | "preparation devis"
-    | "rapport terrain"]: (
+    | "rapport terrain"
+    | "geographie client"]: (
     | "CREATE"
     | "UPDATE"
     | "LIST"

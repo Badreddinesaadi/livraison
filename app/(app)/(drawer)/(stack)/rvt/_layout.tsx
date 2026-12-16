@@ -200,6 +200,7 @@ export default function StackLayout() {
                       queryClient.invalidateQueries({
                         queryKey: ["rvt-analytics"],
                       });
+                      queryClient.invalidateQueries({ queryKey: ["carte"] });
                       timeoutRef.current = setTimeout(() => {
                         stopSpin();
                         setIsRefreshing(false);

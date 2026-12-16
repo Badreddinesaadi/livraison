@@ -1,7 +1,11 @@
 import { listRounds } from "@/api/rounds.api";
-import { hasRapportVisitePermission } from "@/constants/permissions";
+import {
+  canAccessCarteModule,
+  hasRapportVisitePermission,
+} from "@/constants/permissions";
 import { PRIMARY } from "@/constants/theme";
 import RvtAnalyticsScreen from "@/screens/RvtAnalyticsScreen";
+import RvtCarteScreen from "@/screens/RvtCarteScreen";
 import RvtRoundsScreen from "@/screens/RvtRoundsScreen";
 import { useSession } from "@/stores/auth.store";
 import { useCreateVisitStore } from "@/stores/create-visit.store";
@@ -10,18 +14,24 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-type RvtTab = "tours" | "analytics";
+type RvtTab = "tours" | "carte" | "analytics";
 
 const TABS: { key: RvtTab; label: string; icon: string }[] = [
   { key: "tours", label: "Tournées", icon: "route" },
+  { key: "carte", label: "Carte", icon: "map-marked-alt" },
   { key: "analytics", label: "Analytique", icon: "chart-bar" },
 ];
 
 export default function RvtScreen() {
   const { user } = useSession();
   const canList = hasRapportVisitePermission(user, "LIST");
+  const canAccessCarte = canAccessCarteModule(user);
   const store = useCreateVisitStore();
   const [tab, setTab] = useState<RvtTab>("tours");
+
+  const visibleTabs = TABS.filter(
+    (item) => item.key !== "carte" || canAccessCarte,
+  );
 
   const { data: openRound } = useQuery({
     queryKey: ["rounds", "open"],
@@ -55,7 +65,7 @@ export default function RvtScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.tabsBar}>
-        {TABS.map((item) => {
+        {visibleTabs.map((item) => {
           const active = tab === item.key;
           return (
             <Pressable
@@ -77,7 +87,13 @@ export default function RvtScreen() {
         })}
       </View>
 
-      {tab === "tours" ? <RvtRoundsScreen /> : <RvtAnalyticsScreen />}
+      {tab === "tours" ? (
+        <RvtRoundsScreen />
+      ) : tab === "carte" ? (
+        <RvtCarteScreen />
+      ) : (
+        <RvtAnalyticsScreen />
+      )}
     </View>
   );
 }
