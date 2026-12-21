@@ -27,7 +27,6 @@ import { rvtPhotoUrl } from "@/utils/rvt-format";
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
@@ -77,30 +76,6 @@ export default function CreateRvtActionScreen() {
     router.navigate("/rvt/camera");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openCamera, router, keptExistingPhotos.length, store.photos.length]);
-
-  const captureLocationOnSubmit = useCallback(async () => {
-    if (store.location?.status === "GPS_VALIDATED") return;
-    try {
-      const { granted } = await Location.getForegroundPermissionsAsync();
-      if (!granted) return;
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const { latitude, longitude, accuracy } = position.coords;
-      store.setLocation({
-        status: "GPS_VALIDATED",
-        latitude,
-        longitude,
-        accuracy: accuracy ?? undefined,
-        capturedAt: new Date().toISOString(),
-      });
-    } catch {
-      store.setLocation({
-        status: "GPS_UNAVAILABLE",
-        capturedAt: new Date().toISOString(),
-      });
-    }
-  }, [store]);
 
   const visitResults = refData?.visitResults ?? [];
   const nextActions = refData?.nextActions ?? [];
@@ -356,7 +331,14 @@ export default function CreateRvtActionScreen() {
       });
       return;
     }
-    await captureLocationOnSubmit();
+    if (totalPhotoCount === 0) {
+      Toast.show({
+        type: "error",
+        text1: "Photo requise",
+        text2: "Ajoutez au moins une photo pour valider la visite.",
+      });
+      return;
+    }
     mutate();
   };
 
@@ -510,7 +492,7 @@ export default function CreateRvtActionScreen() {
           />
         </SectionCard>
 
-        <SectionCard title="Photos" icon="camera">
+        <SectionCard title="Photos" icon="camera" required>
           <Pressable
             onPress={handleOpenPhotoPicker}
             disabled={totalPhotoCount >= MAX_PHOTOS}

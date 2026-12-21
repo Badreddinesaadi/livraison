@@ -1,14 +1,19 @@
 import { PendingVisitPhoto, useRvtCameraStore } from "@/stores/rvt-camera.store";
 import RvtPicturePreview from "@/components/RvtPicturePreview";
 import { PRIMARY } from "@/constants/theme";
+import { useCreateVisitStore } from "@/stores/create-visit.store";
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useCameraPermissions, CameraView } from "expo-camera";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
+import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
+  Alert,
   FlatList,
+  Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -53,21 +58,99 @@ export default function RvtCameraScreen() {
   const store = useRvtCameraStore();
 
   const cameraRef = useRef<CameraView>(null);
+  const locationBusyRef = useRef(false);
+  const gpsAlertShownRef = useRef(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [isCapturing, setIsCapturing] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
-
-  useEffect(() => {
-    return () => {
-      store.cancel();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const photos = store.photos;
   const remaining = store.maxPhotos - photos.length;
   const canCapture = store.multiple || photos.length === 0;
   const hasCameraPermission = permission?.granted === true;
+
+  const markGpsUnavailable = useCallback(() => {
+    const state = useCreateVisitStore.getState();
+    if (state.location?.status === "GPS_VALIDATED") return;
+    state.setLocation({
+      status: "GPS_UNAVAILABLE",
+      capturedAt: new Date().toISOString(),
+    });
+  }, []);
+
+  const promptEnableGps = useCallback(() => {
+    if (gpsAlertShownRef.current) return;
+    gpsAlertShownRef.current = true;
+    Alert.alert(
+      "GPS désactivé",
+      "Activez la localisation de votre appareil pour enregistrer la position de la visite.",
+      [
+        { text: "Plus tard", style: "cancel" },
+        {
+          text: "Ouvrir les paramètres",
+          onPress: () => {
+            Linking.openSettings().catch(() => {});
+          },
+        },
+      ],
+    );
+  }, []);
+
+  const captureLocation = useCallback(async () => {
+    if (locationBusyRef.current) return;
+    locationBusyRef.current = true;
+    try {
+      let { granted } = await Location.getForegroundPermissionsAsync();
+      if (!granted) {
+        const req = await Location.requestForegroundPermissionsAsync();
+        granted = req.granted;
+      }
+      if (!granted) {
+        markGpsUnavailable();
+        return;
+      }
+
+      let servicesEnabled = await Location.hasServicesEnabledAsync();
+      if (!servicesEnabled && Platform.OS === "android") {
+        try {
+          await Location.enableNetworkProviderAsync();
+        } catch {
+          // User dismissed the system prompt.
+        }
+        servicesEnabled = await Location.hasServicesEnabledAsync();
+      }
+      if (!servicesEnabled) {
+        markGpsUnavailable();
+        promptEnableGps();
+        return;
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const { latitude, longitude, accuracy } = position.coords;
+      gpsAlertShownRef.current = false;
+      useCreateVisitStore.getState().setLocation({
+        status: "GPS_VALIDATED",
+        latitude,
+        longitude,
+        accuracy: accuracy ?? undefined,
+        capturedAt: new Date().toISOString(),
+      });
+    } catch {
+      markGpsUnavailable();
+    } finally {
+      locationBusyRef.current = false;
+    }
+  }, [markGpsUnavailable, promptEnableGps]);
+
+  useEffect(() => {
+    void captureLocation();
+    return () => {
+      store.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleCapture = useCallback(async () => {
     if (isCapturing) return;
@@ -93,6 +176,7 @@ export default function RvtCameraScreen() {
     }
     setIsCapturing(true);
     try {
+      void captureLocation();
       const picture = await cameraRef.current?.takePictureAsync({
         quality: 0.7,
       });
@@ -107,7 +191,7 @@ export default function RvtCameraScreen() {
     } finally {
       setTimeout(() => setIsCapturing(false), CAPTURE_COOLDOWN_MS);
     }
-  }, [isCapturing, canCapture, permission, requestPermission, store]);
+  }, [isCapturing, canCapture, permission, requestPermission, store, captureLocation]);
 
   const pickFromGallery = useCallback(async () => {
     if (remaining <= 0) {
@@ -118,6 +202,7 @@ export default function RvtCameraScreen() {
       });
       return;
     }
+    void captureLocation();
     const result = await DocumentPicker.getDocumentAsync({
       type: "image/*",
       multiple: store.multiple,
@@ -140,7 +225,7 @@ export default function RvtCameraScreen() {
         text2: `Seules ${remaining} photo${remaining > 1 ? "s" : ""} ont été ajoutées.`,
       });
     }
-  }, [remaining, store]);
+  }, [remaining, store, captureLocation]);
 
   const handleValidate = useCallback(() => {
     if (photos.length === 0) {

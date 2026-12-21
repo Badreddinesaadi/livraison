@@ -6,10 +6,12 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 export const SectionCard = ({
   title,
   icon,
+  required = false,
   children,
 }: {
   title: string;
   icon?: string;
+  required?: boolean;
   children: React.ReactNode;
 }) => (
   <View style={styles.card}>
@@ -17,7 +19,9 @@ export const SectionCard = ({
       {icon ? (
         <FontAwesome5 name={icon as any} size={14} color={PRIMARY} />
       ) : null}
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text style={styles.sectionTitle}>
+        {title} {required ? <Text style={styles.sectionRequired}>*</Text> : null}
+      </Text>
     </View>
     {children}
   </View>
@@ -239,6 +243,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
     color: "#1a1a2e",
+  },
+  sectionRequired: {
+    color: "#e53935",
+    fontWeight: "700",
   },
   fieldWrap: {
     marginBottom: 12,
