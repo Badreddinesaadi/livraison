@@ -65,6 +65,7 @@ export const RvtTextInput = ({
   keyboardType,
   maxLength,
   required = false,
+  editable = true,
 }: {
   label: string;
   value: string;
@@ -74,6 +75,7 @@ export const RvtTextInput = ({
   keyboardType?: "numeric" | "decimal-pad" | "default";
   maxLength?: number;
   required?: boolean;
+  editable?: boolean;
 }) => (
   <View style={styles.fieldWrap}>
     <Text style={styles.fieldLabel}>
@@ -87,8 +89,13 @@ export const RvtTextInput = ({
       multiline={multiline}
       keyboardType={keyboardType}
       maxLength={maxLength}
+      editable={editable}
       textAlignVertical={multiline ? "top" : "center"}
-      style={[styles.input, multiline && styles.inputMultiline]}
+      style={[
+        styles.input,
+        multiline && styles.inputMultiline,
+        !editable && styles.inputDisabled,
+      ]}
     />
   </View>
 );
@@ -292,6 +299,10 @@ const styles = StyleSheet.create({
   inputMultiline: {
     paddingVertical: 10,
     minHeight: 90,
+  },
+  inputDisabled: {
+    backgroundColor: "#f3f4f6",
+    color: "#888",
   },
   chipRow: {
     flexDirection: "row",

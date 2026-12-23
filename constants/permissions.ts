@@ -189,3 +189,31 @@ export const canAccessRapportVisiteModule = (user: User | null | undefined) => {
     RAPPORT_VISITE_ACTIONS,
   );
 };
+
+const RAPPORT_OUVERTURE_ACTIONS: PermissionAction[] = [
+  "CREATE",
+  "UPDATE",
+  "LIST",
+  "DELETE",
+];
+
+export const hasRapportOuverturePermission = (
+  user: User | null | undefined,
+  action: PermissionAction,
+) => {
+  return hasModulePermission(user, "rapport_ouverture_client", action);
+};
+
+export const canAccessRapportOuvertureModule = (
+  user: User | null | undefined,
+) => {
+  return hasAnyModulePermission(
+    user,
+    "rapport_ouverture_client",
+    RAPPORT_OUVERTURE_ACTIONS,
+  );
+};
+
+export const isRapportOuvertureAdmin = (user: User | null | undefined) => {
+  return user?.role === "admin";
+};

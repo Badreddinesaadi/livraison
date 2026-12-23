@@ -2,6 +2,7 @@ import {
   hasDemandeTransfertPermission,
   hasPreparationDevisPermission,
   hasProjetPermission,
+  hasRapportOuverturePermission,
   hasRapportQualitePermission,
   hasRapportVisitePermission,
   hasRetourPermission,
@@ -31,6 +32,7 @@ type DrawerRoute =
   | "/demande-transferts"
   | "/preparation-devis"
   | "/rvt"
+  | "/ouverture-client"
   | "/settings";
 
 type DrawerMenuItem = {
@@ -72,6 +74,11 @@ const DRAWER_ITEMS: DrawerMenuItem[] = [
     route: "/rvt",
     icon: "clipboard-list-outline",
   },
+  {
+    label: "Ouverture client",
+    route: "/ouverture-client",
+    icon: "account-plus-outline",
+  },
   { label: "Paramètres", route: "/settings", icon: "cog-outline" },
 ];
 
@@ -102,13 +109,17 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
     "LIST",
   );
   const canShowRapportVisiteModule = hasRapportVisitePermission(user, "LIST");
+  const canShowRapportOuvertureModule = hasRapportOuverturePermission(
+    user,
+    "LIST",
+  );
   const canShowPreparationDevisModule = hasPreparationDevisPermission(
     user,
     "LIST",
   );
 
   const handleNavigate = (route: DrawerRoute) => {
-    router.navigate(route);
+    router.navigate(route as any);
     props.navigation.closeDrawer();
   };
 
@@ -183,6 +194,10 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
 
             if (item.route === "/rvt") {
               return canShowRapportVisiteModule;
+            }
+
+            if (item.route === "/ouverture-client") {
+              return canShowRapportOuvertureModule;
             }
 
             if (item.route === "/preparation-devis") {

@@ -2,6 +2,7 @@ import {
   canAccessDemandeTransfertModule,
   canAccessPreparationDevisModule,
   canAccessProjetModule,
+  canAccessRapportOuvertureModule,
   canAccessRapportQualiteModule,
   canAccessRapportVisiteModule,
   canAccessRetourModule,
@@ -35,7 +36,8 @@ interface ModuleItem {
     | "/projet-locations"
     | "/demande-transferts"
     | "/preparation-devis"
-    | "/rvt";
+    | "/rvt"
+    | "/ouverture-client";
   canAccess: (user: User) => boolean;
 }
 
@@ -96,6 +98,12 @@ export default function HomeScreen() {
       route: "/rvt",
       canAccess: canAccessRapportVisiteModule,
     },
+    {
+      label: "Ouverture client",
+      icon: "account-plus-outline",
+      route: "/ouverture-client",
+      canAccess: canAccessRapportOuvertureModule,
+    },
   ];
 
   const accessibleModules = MODULES.filter((m) => m.canAccess(user));
@@ -104,7 +112,7 @@ export default function HomeScreen() {
     <TouchableOpacity
       style={styles.card}
       activeOpacity={0.85}
-      onPress={() => router.navigate(item.route)}
+      onPress={() => router.navigate(item.route as any)}
     >
       <View style={styles.iconCircle}>
         <MaterialCommunityIcons name={item.icon} size={26} color={PRIMARY} />

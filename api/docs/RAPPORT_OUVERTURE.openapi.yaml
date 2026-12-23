@@ -1,0 +1,716 @@
+openapi: 3.1.0
+info:
+  title: API SDKWOOD — Rapport de visite / Demande d'ouverture client
+  version: 1.0.0
+  license:
+    name: Propriétaire
+    identifier: LicenseRef-Proprietary
+  description: |
+    Contrat HTTP du module mobile **Rapport de visite — Demande d'ouverture
+    client** (`commercial/rapport_visite.php`).
+
+    Le module gère des rapports de visite terrain destinés à l'ouverture d'un
+    compte client. Chaque rapport comporte 7 sections (visite et client, local
+    et moyens, activité et clientèle, gérant et gestion, fournisseurs actuels,
+    besoin et potentiel, conditions de paiement) et des lignes dynamiques
+    (`fournisseur`, `machine`).
+
+    ## Cycle de vie
+    - À la création, le statut est forcé à `Brouillon`.
+    - Un `Brouillon` est modifiable et supprimable par son créateur.
+    - L'action `envoyer` valide les champs requis côté serveur, puis passe le
+      statut à `Envoye` et renseigne `dateEnvoi`.
+    - Un rapport `Envoye` est **verrouillé** : il ne peut plus être modifié,
+      supprimé ni renvoyé. Il reste consultable.
+
+    ## Permissions
+    - Module de permission : `rapport ouverture client`.
+    - Actions : `CREATE`, `UPDATE`, `LIST`, `DELETE`.
+    - `LIST` : un utilisateur non-admin ne voit que ses propres rapports
+      (`idCreateur = utilisateur courant`).
+    - `role === "admin"` : voit **tous** les rapports et peut les supprimer
+      (uniquement à l'état `Brouillon`). Un admin ne peut pas créer, modifier
+      ni envoyer le rapport d'un autre utilisateur.
+    - Seul le créateur peut modifier et envoyer son propre brouillon
+      (permission `UPDATE` requise pour la modification).
+
+    ## Enveloppe des réponses
+    Toutes les réponses utilisent :
+
+        {
+          "status": true,
+          "data": { ... },
+          "pagination": { "page": 1, "perPage": 20, "total": 42, "totalPages": 3 }
+        }
+
+    `pagination` est présent uniquement pour la liste paginée.
+
+    Les erreurs métier sont retournées en **HTTP 200** avec :
+
+        { "status": false, "code": "RAPPORT_ENVOYE", "message": "…" }
+
+    Codes métier attendus : `RAPPORT_INTROUVABLE`, `RAPPORT_ENVOYE`,
+    `RAISON_SOCIALE_REQUISE`, `ACCES_REFUSE`, `PERMISSION_REFUSEE`.
+    Seul un jeton invalide retourne HTTP 401.
+
+    L'API attend un jeton pré-émis dans l'en-tête `auth_token`. Ce contrat ne
+    définit aucun point d'entrée de connexion ou d'émission de jeton.
+servers:
+  - url: http://{backendHost}
+    description: Backend PHP SDKBOARD (développement local)
+    variables:
+      backendHost:
+        default: localhost:8075
+        description: Hôte et port du back-office SDKBOARD (ex. localhost:8075)
+  - url: https://{apiHost}/api/v1
+    description: Serveur d'API (production)
+    variables:
+      apiHost:
+        default: api.sdkwood.ma
+        description: Nom d'hôte public de l'API
+  - url: http://{localHost}:3001/api/v1
+    description: Développement local
+    variables:
+      localHost:
+        default: 127.0.0.1
+        description: Nom d'hôte local de l'API
+tags:
+  - name: Rapports ouverture client
+    description: CRUD, envoi et consultation des rapports de visite d'ouverture de compte
+security:
+  - authToken: []
+paths:
+  /api/commercial/rapport_visite.php:
+    get:
+      tags: [Rapports ouverture client]
+      operationId: listRapportsOuverture
+      summary: Lister les rapports (paginé) ou consulter un rapport
+      description: |
+        - Sans `id` : retourne la liste paginée des rapports accessibles à
+          l'utilisateur courant (les siens uniquement, sauf admin qui voit
+          tout), triée par `dateCreation` décroissante.
+        - Avec `id` : retourne le rapport unique avec ses `lignes` si
+          l'utilisateur y a accès (propriétaire ou admin).
+      parameters:
+        - name: id
+          in: query
+          required: false
+          description: Identifiant du rapport (mode détail).
+          schema:
+            type: integer
+            minimum: 1
+        - name: page
+          in: query
+          required: false
+          description: Page demandée (commence à 1). Mode liste uniquement.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: perPage
+          in: query
+          required: false
+          description: Nombre d'éléments par page (mode liste).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: search
+          in: query
+          required: false
+          description: Recherche texte sur la raison sociale, l'adresse/ville, le gérant ou le visiteur.
+          schema:
+            type: string
+        - name: statut
+          in: query
+          required: false
+          description: Filtrer par statut.
+          schema:
+            type: string
+            enum: [Brouillon, Envoye]
+        - name: dateFrom
+          in: query
+          required: false
+          description: Date de visite minimale (incluse), format `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          required: false
+          description: Date de visite maximale (incluse), format `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Rapport unique (si `id`) ou liste paginée.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/RapportEnvelope"
+                  - $ref: "#/components/schemas/RapportListEnvelope"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+
+    post:
+      tags: [Rapports ouverture client]
+      operationId: createOrSendRapportOuverture
+      summary: Créer un brouillon ou envoyer un rapport
+      description: |
+        Deux usages selon les paramètres :
+
+        - **Sans `action`** : crée un rapport à l'état `Brouillon`. Le corps
+          contient les champs du rapport et les `lignes`. `idCreateur`,
+          `dateCreation` et `statut` sont forcés côté serveur.
+        - **`action=envoyer` avec `id`** : valide le rapport (seule la `raison sociale`
+          est obligatoire), passe `statut` à `Envoye` et renseigne `dateEnvoi`.
+          Refusé si le rapport n'est pas un brouillon ou si l'appelant n'est pas
+          son créateur. Retourne le rapport mis à jour.
+      parameters:
+        - name: action
+          in: query
+          required: false
+          description: "`envoyer` pour envoyer un brouillon existant."
+          schema:
+            type: string
+            enum: [envoyer]
+        - name: id
+          in: query
+          required: false
+          description: Identifiant du rapport à envoyer (obligatoire si `action=envoyer`).
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: false
+        description: Obligatoire pour la création (sans `action=envoyer`).
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RapportOuverturePayload"
+      responses:
+        "200":
+          description: Rapport créé ou envoyé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RapportEnvelope"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+
+    put:
+      tags: [Rapports ouverture client]
+      operationId: updateRapportOuverture
+      summary: Modifier un brouillon
+      description: |
+        Met à jour le rapport et remplace intégralement ses `lignes` dans une
+        transaction. Autorisé uniquement pour le créateur (permission `UPDATE`)
+        et uniquement si `statut = Brouillon`. Renseigne `idModif` et
+        `dateModif`. Refusé avec `RAPPORT_ENVOYE` si le rapport est envoyé.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RapportOuverturePayload"
+      responses:
+        "200":
+          description: Rapport mis à jour.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RapportEnvelope"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+
+    delete:
+      tags: [Rapports ouverture client]
+      operationId: deleteRapportOuverture
+      summary: Supprimer un brouillon
+      description: |
+        Supprime le rapport et ses lignes dans une transaction. Autorisé pour
+        le créateur (permission `DELETE`) ou un admin, et uniquement si
+        `statut = Brouillon`. Refusé avec `RAPPORT_ENVOYE` pour un rapport
+        envoyé, y compris pour un admin.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Suppression effectuée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NullEnvelope"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+components:
+  securitySchemes:
+    authToken:
+      type: apiKey
+      in: header
+      name: auth_token
+      description: Jeton de session émis par l'authentification SDKWOOD.
+  responses:
+    NonAutorise:
+      description: Jeton absent, invalide ou expiré.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            status: false
+            message: Session expirée, veuillez vous reconnecter
+  schemas:
+    Pagination:
+      type: object
+      additionalProperties: false
+      required: [page, perPage, total, totalPages]
+      properties:
+        page:
+          type: integer
+          example: 1
+        perPage:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 42
+        totalPages:
+          type: integer
+          example: 3
+    RapportListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [status, data, pagination]
+      properties:
+        status:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/RapportOuverture"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    RapportEnvelope:
+      type: object
+      additionalProperties: false
+      required: [status, data]
+      properties:
+        status:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/RapportOuverture"
+    NullEnvelope:
+      type: object
+      additionalProperties: false
+      required: [status, data]
+      properties:
+        status:
+          type: boolean
+          example: true
+        data:
+          type: "null"
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [status, message]
+      properties:
+        status:
+          type: boolean
+          example: false
+        code:
+          type: string
+          example: RAPPORT_ENVOYE
+        message:
+          type: string
+          example: Ce rapport a été envoyé et ne peut plus être modifié.
+    RapportOuvertureLigne:
+      type: object
+      additionalProperties: false
+      required: [type, rang]
+      properties:
+        id:
+          type: integer
+          description: Présent en lecture uniquement.
+        idRapport:
+          type: integer
+          description: Présent en lecture uniquement.
+        type:
+          type: string
+          enum: [fournisseur, machine]
+          description: |
+            `fournisseur` : `c1`=fournisseur, `c2`=ancienneté, `c3`=délai
+            accordé, `c4`=plafond (DH), `c5`=mode de règlement.
+            `machine` : `c1`=type de machine, `c2`=nombre.
+        rang:
+          type: integer
+          minimum: 1
+          description: Position de la ligne dans sa catégorie.
+        c1:
+          type: string
+          nullable: true
+          maxLength: 150
+        c2:
+          type: string
+          nullable: true
+          maxLength: 150
+        c3:
+          type: string
+          nullable: true
+          maxLength: 150
+        c4:
+          type: string
+          nullable: true
+          maxLength: 150
+        c5:
+          type: string
+          nullable: true
+          maxLength: 150
+    RapportOuverturePayload:
+      type: object
+      required:
+        - raison_sociale
+        - adresse_ville
+        - gerant
+        - gerant_tel
+        - personne_rencontree
+        - personne_fonction
+        - date_visite
+        - visite_par
+        - origine
+        - occupation
+        - occupation_depuis
+        - emplacement
+        - surface_magasin
+        - surface_depot
+        - effectif
+        - acces_camions
+        - capacite_stockage
+        - rangement
+        - securite
+        - moyens_dechargement
+        - autres_points
+        - nature_activite
+        - nature_autre
+        - type_clientele
+        - clientele_autre
+        - zone_vente
+        - niveau_stock
+        - rotation_stock
+        - chantiers
+        - delai_clients
+        - machines
+        - machines_total
+        - experience_gerant
+        - presence_gerant
+        - implication
+        - pers_commandes
+        - pers_factures
+        - autres_societes
+        - groupe
+        - groupe_nom
+        - raison_fournisseur
+        - produits_demandes
+        - volume_mensuel
+        - volume_commande
+        - premiere_cmd_produits
+        - premiere_cmd_montant
+        - ca_annuel
+        - livraison
+        - mode_paiement
+        - delai_paiement
+        - plafond_demande
+        - banque1
+        - banque2
+        - banque3
+        - garantie
+        - garantie_detail
+        - comptant
+        - lignes
+      properties:
+        raison_sociale:
+          type: string
+          maxLength: 250
+          description: Seul champ obligatoire pour l'envoi (non vide).
+          example: SOCIETE ATLAS BOIS
+        adresse_ville:
+          type: string
+          maxLength: 250
+          nullable: true
+        gerant:
+          type: string
+          maxLength: 250
+          nullable: true
+        gerant_tel:
+          type: string
+          maxLength: 250
+          nullable: true
+        personne_rencontree:
+          type: string
+          maxLength: 250
+          nullable: true
+        personne_fonction:
+          type: string
+          maxLength: 250
+          nullable: true
+        date_visite:
+          type: string
+          format: date
+          description: Format `YYYY-MM-DD`.
+          nullable: true
+          example: "2026-12-23"
+        visite_par:
+          type: string
+          maxLength: 250
+          nullable: true
+        origine:
+          type: string
+          enum: ["", Commercial, Recommandation, "Démarche du client"]
+        occupation:
+          type: string
+          enum: ["", Propriétaire, Locataire]
+        occupation_depuis:
+          type: number
+          nullable: true
+          description: Ancienneté en années (décimal autorisé).
+        emplacement:
+          type: string
+          nullable: true
+        surface_magasin:
+          type: number
+          nullable: true
+          description: Surface en m².
+        surface_depot:
+          type: number
+          nullable: true
+          description: Surface en m².
+        effectif:
+          type: number
+          nullable: true
+          description: Nombre de personnes.
+        acces_camions:
+          type: string
+          enum: ["", Facile, Difficile]
+        capacite_stockage:
+          type: string
+          maxLength: 250
+          nullable: true
+        rangement:
+          type: string
+          enum: ["", Bon, Moyen, Mauvais]
+        securite:
+          type: string
+          enum: ["", Bonne, Moyenne, Mauvaise]
+        moyens_dechargement:
+          type: string
+          maxLength: 200
+          description: Liste séparée par des virgules (ex. `Chariot,Quai`).
+          example: "Chariot,Quai"
+        autres_points:
+          type: string
+          nullable: true
+        nature_activite:
+          type: string
+          enum:
+            - ""
+            - Revendeur
+            - Menuisier
+            - Promoteur
+            - Entreprise de construction
+            - Autre
+        nature_autre:
+          type: string
+          maxLength: 250
+          nullable: true
+        type_clientele:
+          type: string
+          enum:
+            - ""
+            - Particuliers
+            - Artisans
+            - Promoteurs
+            - Marchés publics
+            - Autre
+        clientele_autre:
+          type: string
+          maxLength: 250
+          nullable: true
+        zone_vente:
+          type: string
+          enum: ["", Quartier, Ville, Région]
+        niveau_stock:
+          type: string
+          enum: ["", Élevé, Moyen, Faible]
+        rotation_stock:
+          type: string
+          enum: ["", Rapide, Moyenne, Lente]
+        chantiers:
+          type: string
+          nullable: true
+        delai_clients:
+          type: number
+          nullable: true
+          description: Délai accordé aux clients en jours.
+        machines:
+          type: string
+          enum: ["", Non, Oui]
+        machines_total:
+          type: number
+          nullable: true
+        experience_gerant:
+          type: number
+          nullable: true
+          description: Expérience du gérant en années.
+        presence_gerant:
+          type: string
+          enum: ["", "Tous les jours", Parfois, Rarement]
+        implication:
+          type: string
+          enum: ["", Forte, Moyenne, Faible]
+        pers_commandes:
+          type: string
+          maxLength: 250
+          nullable: true
+        pers_factures:
+          type: string
+          maxLength: 250
+          nullable: true
+        autres_societes:
+          type: string
+          nullable: true
+        groupe:
+          type: string
+          enum: ["", Non, Oui]
+        groupe_nom:
+          type: string
+          maxLength: 250
+          nullable: true
+        raison_fournisseur:
+          type: string
+          nullable: true
+        produits_demandes:
+          type: string
+          nullable: true
+        volume_mensuel:
+          type: string
+          maxLength: 250
+          nullable: true
+        volume_commande:
+          type: string
+          maxLength: 250
+          nullable: true
+        premiere_cmd_produits:
+          type: string
+          nullable: true
+        premiere_cmd_montant:
+          type: number
+          nullable: true
+        ca_annuel:
+          type: number
+          nullable: true
+        livraison:
+          type: string
+          enum:
+            - ""
+            - Dépôt
+            - Chantier
+            - Enlèvement par ses moyens
+        mode_paiement:
+          type: string
+          enum: ["", Espèces, Virement, Chèque, Effet]
+        delai_paiement:
+          type: number
+          nullable: true
+        plafond_demande:
+          type: number
+          nullable: true
+        banque1:
+          type: string
+          maxLength: 250
+          nullable: true
+        banque2:
+          type: string
+          maxLength: 250
+          nullable: true
+        banque3:
+          type: string
+          maxLength: 250
+          nullable: true
+        garantie:
+          type: string
+          enum: ["", Aucune, Oui]
+        garantie_detail:
+          type: string
+          maxLength: 250
+          nullable: true
+        comptant:
+          type: string
+          enum: ["", Oui, Non]
+        lignes:
+          type: array
+          description: Remplace intégralement les lignes existantes lors d'une mise à jour.
+          items:
+            $ref: "#/components/schemas/RapportOuvertureLigne"
+    RapportOuverture:
+      allOf:
+        - $ref: "#/components/schemas/RapportOuverturePayload"
+        - type: object
+          required:
+            - id
+            - statut
+            - dateEnvoi
+            - idCreateur
+            - dateCreation
+            - idModif
+            - dateModif
+          properties:
+            id:
+              type: integer
+              example: 12
+            statut:
+              type: string
+              enum: [Brouillon, Envoye]
+              example: Brouillon
+            dateEnvoi:
+              type: string
+              format: date-time
+              nullable: true
+              example: null
+            idCreateur:
+              type: integer
+              example: 7
+            dateCreation:
+              type: string
+              format: date-time
+              example: "2026-12-23T10:15:00+01:00"
+            idModif:
+              type: integer
+              nullable: true
+              example: null
+            dateModif:
+              type: string
+              format: date-time
+              nullable: true
+              example: null
+            createur_nom:
+              type: string
+              nullable: true
+              description: Nom du créateur (jointure utilisateur, lecture seule).
+              example: Youssef El Amrani

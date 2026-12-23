@@ -9,7 +9,7 @@
     "prebuild:clean": "npx expo prebuild --clean",
     "web": "expo start --web",
     "lint": "expo lint",
-    "typecheck": "npx tsgo --noEmit",
+    "typecheck": "npx tsc --noEmit",
     "upgrade-deps": "npx expo install --fix --pnpm"
   },
   "dependencies": {
