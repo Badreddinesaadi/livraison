@@ -190,7 +190,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RapportOuverturePayload"
+              $ref: "#/components/schemas/RapportOuvertureCreatePayload"
       responses:
         "200":
           description: Rapport créé ou envoyé.
@@ -668,6 +668,19 @@ components:
           description: Remplace intégralement les lignes existantes lors d'une mise à jour.
           items:
             $ref: "#/components/schemas/RapportOuvertureLigne"
+    RapportOuvertureCreatePayload:
+      allOf:
+        - $ref: "#/components/schemas/RapportOuverturePayload"
+        - type: object
+          required: [statut]
+          properties:
+            statut:
+              type: string
+              enum: [Brouillon]
+              default: Brouillon
+              description: |
+                Toujours `Brouillon` à la création. Toute autre valeur est
+                refusée ou forcée à `Brouillon` par le serveur.
     RapportOuverture:
       allOf:
         - $ref: "#/components/schemas/RapportOuverturePayload"

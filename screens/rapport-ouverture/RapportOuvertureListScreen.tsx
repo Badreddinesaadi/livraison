@@ -21,6 +21,7 @@ import {
 import {
   RapportOuverture,
   RAPPORT_OUVERTURE_STATUT_LABELS,
+  isRapportBrouillon,
 } from "@/types/rapport-ouverture.types";
 import { formatRapportDate, todayIsoDate } from "@/utils/rapport-ouverture";
 import { FontAwesome5 } from "@expo/vector-icons";
@@ -86,7 +87,8 @@ export default function RapportOuvertureListScreen() {
 
   const isOwner = (item: RapportOuverture) =>
     Number(item.idCreateur) === Number(user?.user_id);
-  const isDraft = (item: RapportOuverture) => item.statut === "Brouillon";
+  const isDraft = (item: RapportOuverture) =>
+    isRapportBrouillon(item.statut);
   const canEditReport = (item: RapportOuverture) =>
     canUpdate && isOwner(item) && isDraft(item);
   const canSendReport = (item: RapportOuverture) =>
@@ -168,7 +170,7 @@ export default function RapportOuvertureListScreen() {
   };
 
   const handleEdit = async (item: RapportOuverture) => {
-    if (!item.id) return;
+    if (!item.id || !canEditReport(item)) return;
     try {
       const full = item.lignes
         ? item
@@ -193,6 +195,7 @@ export default function RapportOuvertureListScreen() {
   };
 
   const confirmSend = (item: RapportOuverture) => {
+    if (!canSendReport(item)) return;
     Alert.alert(
       "Envoyer le rapport",
       `Le rapport « ${item.raison_sociale || `#${item.id}`} » sera verrouillé et ne pourra plus être modifié. Continuer ?`,
@@ -204,6 +207,15 @@ export default function RapportOuvertureListScreen() {
         },
       ],
     );
+  };
+
+  const handleDelete = (item: RapportOuverture) => {
+    if (!canDeleteReport(item)) return;
+    openDeleteConfirm({
+      rapportId: item.id,
+      label: item.raison_sociale || `#${item.id}`,
+      onConfirm: (id) => deleteMutate({ id: String(id) }),
+    });
   };
 
   const handleOpenActions = (item: RapportOuverture) => {
@@ -243,12 +255,7 @@ export default function RapportOuvertureListScreen() {
         label: "Supprimer",
         icon: "trash",
         danger: true,
-        onPress: () =>
-          openDeleteConfirm({
-            rapportId: item.id,
-            label: item.raison_sociale || `#${item.id}`,
-            onConfirm: (id) => deleteMutate({ id: String(id) }),
-          }),
+        onPress: () => handleDelete(item),
       });
     }
 

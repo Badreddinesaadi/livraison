@@ -1,4 +1,15 @@
-export type RapportOuvertureStatut = "Brouillon" | "Envoye";
+export const RAPPORT_OUVERTURE_STATUTS = ["Brouillon", "Envoye"] as const;
+
+export type RapportOuvertureStatut =
+  (typeof RAPPORT_OUVERTURE_STATUTS)[number];
+
+export const isRapportBrouillon = (
+  statut: RapportOuvertureStatut | string | null | undefined,
+): boolean => statut === "Brouillon";
+
+export const isRapportEnvoye = (
+  statut: RapportOuvertureStatut | string | null | undefined,
+): boolean => statut === "Envoye";
 
 export type RapportOuvertureLigneType = "fournisseur" | "machine";
 

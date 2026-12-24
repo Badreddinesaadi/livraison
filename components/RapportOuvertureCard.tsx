@@ -2,6 +2,7 @@ import { PRIMARY, SUCCESS } from "@/constants/theme";
 import {
   RAPPORT_OUVERTURE_STATUT_LABELS,
   RapportOuverture,
+  isRapportEnvoye,
 } from "@/types/rapport-ouverture.types";
 import { formatRapportDate } from "@/utils/rapport-ouverture";
 import { FontAwesome5 } from "@expo/vector-icons";
@@ -18,7 +19,7 @@ export const RapportOuvertureCard = ({
   onView: () => void;
   onOpenActions: () => void;
 }) => {
-  const isSent = item.statut === "Envoye";
+  const isSent = isRapportEnvoye(item.statut);
   const creatorLabel = item.createur_nom || `Utilisateur #${item.idCreateur}`;
 
   return (

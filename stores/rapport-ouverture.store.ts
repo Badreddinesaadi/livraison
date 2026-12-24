@@ -80,6 +80,7 @@ const emptyMachines = (): RapportOuvertureMachine[] =>
 type RapportOuvertureStoreState = {
   mode: "create" | "update";
   rapportId: number | null;
+  createurId: number | null;
   statut: RapportOuvertureStatut;
   values: RapportOuvertureFormValues;
   fournisseurs: RapportOuvertureFournisseur[];
@@ -114,6 +115,7 @@ export const useRapportOuvertureStore = create<RapportOuvertureStoreState>(
   (set) => ({
     mode: "create",
     rapportId: null,
+    createurId: null,
     statut: "Brouillon",
     values: emptyValues(),
     fournisseurs: emptyFournisseurs(),
@@ -201,6 +203,7 @@ export const useRapportOuvertureStore = create<RapportOuvertureStoreState>(
       set({
         mode: "update",
         rapportId: report.id,
+        createurId: report.idCreateur,
         statut: report.statut,
         values,
         fournisseurs: fournisseurs.length ? fournisseurs : emptyFournisseurs(),
@@ -212,6 +215,7 @@ export const useRapportOuvertureStore = create<RapportOuvertureStoreState>(
       set({
         mode: "create",
         rapportId: null,
+        createurId: null,
         statut: "Brouillon",
         values: emptyValues(),
         fournisseurs: emptyFournisseurs(),

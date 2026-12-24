@@ -18,6 +18,8 @@ import {
 import {
   RAPPORT_OUVERTURE_STATUT_LABELS,
   RapportOuverture,
+  isRapportBrouillon,
+  isRapportEnvoye,
 } from "@/types/rapport-ouverture.types";
 import { formatRapportDate } from "@/utils/rapport-ouverture";
 import { FontAwesome5 } from "@expo/vector-icons";
@@ -80,7 +82,7 @@ export default function RapportOuvertureDetailsScreen() {
   const report: RapportOuverture | null = data ?? null;
   const isOwner =
     report != null && Number(report.idCreateur) === Number(user?.user_id);
-  const isDraft = report?.statut === "Brouillon";
+  const isDraft = report ? isRapportBrouillon(report.statut) : false;
   const canEdit = canUpdate && isOwner && isDraft;
   const canSend = isOwner && isDraft;
   const canDelete =
@@ -128,6 +130,14 @@ export default function RapportOuvertureDetailsScreen() {
 
   const handleOpenActions = () => {
     if (!report) return;
+    if (!isRapportBrouillon(report.statut)) {
+      Toast.show({
+        type: "info",
+        text1: "Rapport verrouillé",
+        text2: "Ce rapport a été envoyé et ne peut plus être modifié.",
+      });
+      return;
+    }
     const actions: RapportOuvertureActionItem[] = [];
     if (canEdit) {
       actions.push({
@@ -224,7 +234,8 @@ export default function RapportOuvertureDetailsScreen() {
   const machines = (report.lignes ?? [])
     .filter((l) => l.type === "machine")
     .sort((a, b) => a.rang - b.rang);
-  const isSent = report.statut === "Envoye";
+  const isSent = isRapportEnvoye(report.statut);
+  const hasActions = canEdit || canSend || canDelete;
 
   return (
     <View style={styles.screen}>
@@ -389,10 +400,12 @@ export default function RapportOuvertureDetailsScreen() {
           <Row label="Comptant accepté" value={report.comptant} />
         </SectionCard>
 
-        <Pressable onPress={handleOpenActions} style={styles.actionsButton}>
-          <FontAwesome5 name="ellipsis-h" size={14} color="#fff" />
-          <Text style={styles.actionsButtonText}>Actions</Text>
-        </Pressable>
+        {hasActions ? (
+          <Pressable onPress={handleOpenActions} style={styles.actionsButton}>
+            <FontAwesome5 name="ellipsis-h" size={14} color="#fff" />
+            <Text style={styles.actionsButtonText}>Actions</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </View>
   );

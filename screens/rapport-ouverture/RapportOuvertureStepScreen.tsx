@@ -31,6 +31,7 @@ import {
   RAPPORT_OUVERTURE_SECURITE,
   RAPPORT_OUVERTURE_TYPE_CLIENTELE,
   RAPPORT_OUVERTURE_ZONE_VENTE,
+  isRapportBrouillon,
 } from "@/types/rapport-ouverture.types";
 import {
   buildRapportOuverturePayload,
@@ -143,8 +144,13 @@ export default function RapportOuvertureStepScreen({
 
   const canCreate = hasRapportOuverturePermission(user, "CREATE");
   const canUpdate = hasRapportOuverturePermission(user, "UPDATE");
+  const isOwner =
+    store.createurId != null &&
+    Number(store.createurId) === Number(user?.user_id);
   const hasAccess =
-    store.mode === "update" ? canUpdate : canCreate;
+    store.mode === "update"
+      ? canUpdate && isOwner && isRapportBrouillon(store.statut)
+      : canCreate;
 
   const stepIndex = STEP_ORDER.indexOf(step);
 
@@ -164,8 +170,14 @@ export default function RapportOuvertureStepScreen({
 
   const { mutate, isPending } = useMutation({
     mutationFn: async (action: "draft" | "send") => {
-      if (store.statut === "Envoye") {
+      if (!isRapportBrouillon(store.statut)) {
         throw new Error("Ce rapport est envoyé et verrouillé.");
+      }
+      if (
+        store.mode === "update" &&
+        (!isOwner || !canUpdate)
+      ) {
+        throw new Error("Modification non autorisée pour ce rapport.");
       }
       const payload = buildRapportOuverturePayload(
         store.values,

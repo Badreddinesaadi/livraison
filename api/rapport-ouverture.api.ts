@@ -54,7 +54,7 @@ export const createRapportOuverture = async (
   return client.request<RapportOuverture>({
     pathname: PATH,
     method: "POST",
-    body: payload,
+    body: { ...payload, statut: "Brouillon" as const },
     isDebug: true,
   });
 };

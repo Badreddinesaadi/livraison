@@ -1,6 +1,8 @@
 import { PRIMARY } from "@/constants/theme";
 import { useRapportOuvertureSheetStore } from "@/stores/rapport-ouverture-sheet.store";
 import {
+  RAPPORT_OUVERTURE_STATUTS,
+  RAPPORT_OUVERTURE_STATUT_LABELS,
   RapportOuvertureFilters,
   RapportOuvertureStatut,
 } from "@/types/rapport-ouverture.types";
@@ -16,8 +18,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const STATUS_OPTIONS: { id: string; label: string }[] = [
   { id: "", label: "Tous" },
-  { id: "Brouillon", label: "Brouillon" },
-  { id: "Envoye", label: "Envoyé" },
+  ...RAPPORT_OUVERTURE_STATUTS.map((s) => ({
+    id: s,
+    label: RAPPORT_OUVERTURE_STATUT_LABELS[s],
+  })),
 ];
 
 export default function RapportOuvertureFiltersBottomSheetContent() {
