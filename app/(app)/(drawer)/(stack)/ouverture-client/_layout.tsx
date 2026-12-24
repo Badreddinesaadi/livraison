@@ -63,7 +63,7 @@ export default function StackLayout() {
       case "ro-select":
         return ["60%"];
       case "ro-actions":
-        return ["40%"];
+        return ["45%"];
       case "ro-filters":
         return ["62%"];
       case "ro-delete-confirm":

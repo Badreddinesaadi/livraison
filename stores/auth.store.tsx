@@ -39,20 +39,35 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const posthog = usePostHog();
   const [[isFinished, session], setSession] = useStorageState("sessionToken");
-  // The backend only returns user_id at login; the restored current-user
-  // payload has no id and no email. Persist the analytics id so later
-  // launches can identify the same PostHog person.
+  // Persist the authenticated user's id so ownership checks keep working even
+  // if a cached/restored current-user payload is missing user_id.
+  const [[, storedUserId], setStoredUserId] = useStorageState("userId");
+  // Persist the analytics id so later launches can identify the same PostHog
+  // person even if they have not refetched the current user yet.
   const [[isAnalyticsIdFinished, analyticsDistinctId], setAnalyticsDistinctId] =
     useStorageState("posthogDistinctId");
   const lastIdentifiedKey = useRef<string | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
-    queryFn: () => {
-      return getCurrentUser();
+    queryFn: async () => {
+      const previous = queryClient.getQueryData<User | null>(["currentUser"]);
+      const fresh = await getCurrentUser();
+      if (!fresh) return fresh;
+      if (fresh.user_id != null) return fresh;
+      const fallbackId = previous?.user_id ?? (storedUserId ? Number(storedUserId) : null);
+      return fallbackId != null && Number.isFinite(fallbackId)
+        ? { ...fresh, user_id: fallbackId }
+        : fresh;
     },
     queryKey: ["currentUser"],
     enabled: !isFinished && !!session,
   });
+
+  useEffect(() => {
+    if (data?.user_id != null && String(data.user_id) !== storedUserId) {
+      setStoredUserId(String(data.user_id));
+    }
+  }, [data?.user_id, storedUserId, setStoredUserId]);
 
   // The login response only carries name + user_id; role, fonction and
   // idDepartement arrive with the current-user refetch. Re-identify when the
@@ -82,6 +97,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       queryClient.setQueryData(["currentUser"], data || null);
       setSession(data?.token || null);
       if (data?.user_id != null) {
+        setStoredUserId(String(data.user_id));
         setAnalyticsDistinctId(`user_${data.user_id}`);
       }
     },
@@ -90,6 +106,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const signOut = () => {
     queryClient.setQueryData(["currentUser"], null);
     setSession(null);
+    setStoredUserId(null);
     void queryPersister.removeClient();
     lastIdentifiedKey.current = null;
     setAnalyticsDistinctId(null);
@@ -103,14 +120,14 @@ export function SessionProvider({ children }: PropsWithChildren) {
     return onUnauthorized(() => {
       queryClient.removeQueries({ queryKey: ["currentUser"] });
       setSession(null);
+      setStoredUserId(null);
       lastIdentifiedKey.current = null;
       setAnalyticsDistinctId(null);
       posthog.reset();
     });
-  }, [posthog, queryClient, setSession, setAnalyticsDistinctId]);
+  }, [posthog, queryClient, setSession, setStoredUserId, setAnalyticsDistinctId]);
 
-  // Fallback for sessions restored before an analytics id was persisted, or
-  // once the current-user endpoint starts returning user_id.
+  // Fallback for sessions restored before an analytics id was persisted.
   useEffect(() => {
     if (isAnalyticsIdFinished || analyticsDistinctId || !session) {
       return;
