@@ -9,7 +9,7 @@ export const ListVilles = async ({
   cleanName = true,
 }: {
   cleanName?: boolean;
-}): Promise<Ville[] | null> => {
+} = {}): Promise<Ville[] | null> => {
   const data = await client.request<Ville[]>({
     pathname: "/api/ville/ville.php",
     method: "GET",

@@ -49,7 +49,7 @@ export const PreparationDevisScreen = () => {
   });
   const { data: villesList } = useQuery({
     queryKey: ["villes", "full-list"],
-    queryFn: ListVilles,
+    queryFn: () => ListVilles(),
     enabled: canList,
   });
   const { data: commerciauxList } = useQuery({

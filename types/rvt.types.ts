@@ -129,7 +129,7 @@ export type NewClientInput = {
   civilite?: Civilite;
   nom?: string;
   prenom?: string;
-  plafond: number;
+  plafond?: number;
   villeId: number;
   telephone: string;
 };
@@ -157,17 +157,32 @@ export type ErpClient = {
   activite_nom?: string;
 };
 
+export type NewClientReport = {
+  typeClient: ClientType;
+  raisonSociale?: string | null;
+  civilite?: Civilite | null;
+  nom?: string | null;
+  prenom?: string | null;
+  plafond?: number | null;
+  villeId: number;
+  ville: string;
+  telephone: string;
+};
+
 export type Client = {
-  id: string;
-  code?: string;
+  id: string | null;
+  code?: string | null;
   name: string;
-  city?: string;
-  commercialId?: string;
-  commercialName?: string;
-  category?: string;
-  activity?: ActivityType;
-  parkSize?: ParkSize;
+  city?: string | null;
+  cityId?: number | null;
+  phone?: string | null;
+  commercialId?: string | null;
+  commercialName?: string | null;
+  category?: string | null;
+  activity?: ActivityType | null;
+  parkSize?: ParkSize | null;
   active: boolean;
+  isNew?: boolean;
 };
 
 export type Location = {
@@ -424,6 +439,7 @@ export type VisitReport = {
   syncStatus: SyncStatus;
   idempotencyKey: string;
   client: Client;
+  newClient?: NewClientReport | null;
   location: Location;
   contactRole?: ContactRole;
   contactOther?: string;

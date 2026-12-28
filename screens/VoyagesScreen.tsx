@@ -62,7 +62,7 @@ export const VoyagesScreen = () => {
   });
   const { data: villesList } = useQuery({
     queryKey: ["villes", "full-list"],
-    queryFn: ListVilles,
+    queryFn: () => ListVilles(),
     enabled: canListVoyages,
   });
   const { data: clientsList } = useQuery({

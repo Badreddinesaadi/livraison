@@ -1,4 +1,10 @@
-import { NewClientDraft, NewClientInput } from "@/types/rvt.types";
+import {
+  NewClientDraft,
+  NewClientInput,
+  NewClientReport,
+} from "@/types/rvt.types";
+
+export const DEFAULT_PHONE_PREFIX = "+212";
 
 export const EMPTY_NEW_CLIENT_DRAFT: NewClientDraft = {
   typeClient: null,
@@ -9,11 +15,25 @@ export const EMPTY_NEW_CLIENT_DRAFT: NewClientDraft = {
   plafond: "",
   villeId: null,
   ville: "",
-  telephone: "",
+  telephone: DEFAULT_PHONE_PREFIX,
 };
 
 export const createEmptyNewClientDraft = (): NewClientDraft => ({
   ...EMPTY_NEW_CLIENT_DRAFT,
+});
+
+export const toNewClientDraft = (
+  report: NewClientReport,
+): NewClientDraft => ({
+  typeClient: report.typeClient,
+  raisonSociale: report.raisonSociale ?? "",
+  civilite: report.civilite ?? null,
+  nom: report.nom ?? "",
+  prenom: report.prenom ?? "",
+  plafond: report.plafond != null ? String(report.plafond) : "",
+  villeId: report.villeId ?? null,
+  ville: report.ville ?? "",
+  telephone: report.telephone || DEFAULT_PHONE_PREFIX,
 });
 
 const E164_REGEX = /^\+[1-9]\d{7,14}$/;
@@ -57,7 +77,7 @@ export const validateNewClientDraft = (
     }
   }
 
-  if (parsePlafond(draft.plafond) === null) {
+  if (draft.plafond.trim() && parsePlafond(draft.plafond) === null) {
     return "Saisissez un plafond valide (0 ou plus).";
   }
 
@@ -66,7 +86,7 @@ export const validateNewClientDraft = (
   }
 
   const telephone = normalizePhone(draft.telephone);
-  if (!telephone) {
+  if (!telephone || telephone === DEFAULT_PHONE_PREFIX) {
     return "Le numéro de téléphone est requis.";
   }
   if (!E164_REGEX.test(telephone)) {
@@ -77,8 +97,9 @@ export const validateNewClientDraft = (
 };
 
 export const toNewClientInput = (draft: NewClientDraft): NewClientInput => {
+  const plafond = parsePlafond(draft.plafond);
   const common = {
-    plafond: parsePlafond(draft.plafond) ?? 0,
+    ...(plafond !== null ? { plafond } : {}),
     villeId: draft.villeId ?? 0,
     telephone: normalizePhone(draft.telephone),
   };
@@ -106,3 +127,6 @@ export const getNewClientDisplayName = (draft: NewClientDraft) => {
     .filter(Boolean)
     .join(" ");
 };
+
+export const formatPlafond = (plafond: number) =>
+  `${plafond.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} DH`;

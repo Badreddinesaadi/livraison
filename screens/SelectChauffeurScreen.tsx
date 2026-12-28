@@ -41,7 +41,7 @@ export const SelectChauffeurScreen = () => {
   });
   const { data: villesList, isLoading: isVillesLoading } = useQuery({
     queryKey: ["villes", "full-list"],
-    queryFn: ListVilles,
+    queryFn: () => ListVilles(),
   });
   const createVoyageStore = useCreateVoyageStore();
   const openSelectorOptions = useCloseBLStore((s) => s.openSelectorOptions);

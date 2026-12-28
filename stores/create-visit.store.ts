@@ -165,7 +165,9 @@ type CreateVisitState = {
     startedAt: string;
   }) => void;
   hydrateFromReport: (report: {
-    client: ErpClient;
+    client: ErpClient | null;
+    clientMode?: ClientMode;
+    newClient?: NewClientDraft;
     location: Location;
     contactRole?: ContactRole;
     contactOther?: string;
@@ -443,8 +445,9 @@ export const useCreateVisitStore = create<CreateVisitState>((set) => ({
   hydrateFromReport: (report) =>
     set({
       ...report,
-      clientMode: "existing",
-      newClient: createEmptyNewClientDraft(),
+      client: report.client ?? null,
+      clientMode: report.clientMode ?? "existing",
+      newClient: report.newClient ?? createEmptyNewClientDraft(),
       nextActionDueAt: report.nextActionDueAt
         ? new Date(report.nextActionDueAt)
         : null,

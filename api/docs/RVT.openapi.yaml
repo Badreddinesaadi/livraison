@@ -127,6 +127,15 @@ paths:
         Point d'entrée PHP unique `/api/ville/ville.php`. Retourne la liste
         complète des villes (sans pagination) avec l'enveloppe `status`/`data`.
         Utilisée notamment pour la saisie de la ville d'un nouveau client.
+      parameters:
+        - name: cleanName
+          in: query
+          required: false
+          description: Nettoie les libellés des villes côté serveur (`1` par défaut, `0` pour désactiver)
+          schema:
+            type: string
+            enum: ["0", "1"]
+            default: "1"
       responses:
         "200":
           description: Liste des villes
@@ -1059,7 +1068,7 @@ components:
         Nouveau client créé atomiquement avec la visite. Utilisé en alternative
         à `clientId` (mutuellement exclusif). Le serveur crée le client dans le
         référentiel ERP puis le rattache à la visite dans la même transaction.
-      required: [typeClient, plafond, villeId, telephone]
+      required: [typeClient, villeId, telephone]
       properties:
         typeClient:
           type: string
@@ -1086,12 +1095,58 @@ components:
           type: number
           format: double
           minimum: 0
-          description: Plafond client en DH (0 autorisé)
+          description: Plafond client en DH, facultatif (0 autorisé)
           example: 15000.5
         villeId:
           type: integer
           description: Identifiant de la ville (liste `GET /api/ville/ville.php`)
           example: 12
+        telephone:
+          type: string
+          pattern: '^\+[1-9]\d{7,14}$'
+          description: Téléphone au format international E.164
+          example: "+212612345678"
+
+    NewClientReport:
+      type: object
+      description: |
+        Données du nouveau client telles que retournées dans un rapport de
+        visite (`VisitReport.newClient`). Présent uniquement lorsque la visite
+        concerne un client créé depuis l'application ; `null` sinon.
+      required: [typeClient, villeId, ville, telephone]
+      properties:
+        typeClient:
+          type: string
+          enum: [entreprise, particulier]
+        raisonSociale:
+          type: string
+          nullable: true
+          description: Renseigné pour un client entreprise
+        civilite:
+          type: string
+          enum: [M, Mme]
+          nullable: true
+          description: Renseignée pour un client particulier
+        nom:
+          type: string
+          nullable: true
+          description: Renseigné pour un client particulier
+        prenom:
+          type: string
+          nullable: true
+          description: Renseigné pour un client particulier
+        plafond:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: Plafond client en DH, facultatif (0 autorisé)
+        villeId:
+          type: integer
+          description: Identifiant de la ville
+        ville:
+          type: string
+          description: Nom de la ville
         telephone:
           type: string
           pattern: '^\+[1-9]\d{7,14}$'
@@ -1116,27 +1171,46 @@ components:
       type: object
       additionalProperties: false
       required: [id, name, active]
+      description: |
+        Résumé du client rattaché à la visite. Pour un client créé depuis la
+        visite (`isNew: true`), `id` et `code` sont `null`, `name` reprend la
+        raison sociale ou le nom complet, `phone` le téléphone et les données
+        détaillées sont exposées dans le champ `newClient` du rapport.
       properties:
         id:
           type: string
-          description: Identifiant du client
+          nullable: true
+          description: Identifiant du client (`null` pour un nouveau client sans identifiant ERP)
         code:
           type: string
+          nullable: true
           description: Code client
         name:
           type: string
-          description: Raison sociale du client
+          description: Raison sociale ou nom complet du client
         city:
           type: string
+          nullable: true
           description: Ville du client
+        cityId:
+          type: integer
+          nullable: true
+          description: Identifiant de la ville
+        phone:
+          type: string
+          nullable: true
+          description: Téléphone du client (format international)
         commercialId:
           type: string
+          nullable: true
           description: Identifiant du commercial affecté
         commercialName:
           type: string
+          nullable: true
           description: Nom du commercial affecté
         category:
           type: string
+          nullable: true
           description: Catégorie du client
         activity:
           $ref: "#/components/schemas/ActivityType"
@@ -1145,6 +1219,9 @@ components:
         active:
           type: boolean
           description: Indique si le client est actif
+        isNew:
+          type: boolean
+          description: true si le client a été créé depuis la visite (détails dans `newClient`)
 
     Location:
       type: object
@@ -2107,6 +2184,13 @@ components:
           description: Clé d'idempotence de la création
         client:
           $ref: "#/components/schemas/Client"
+        newClient:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NewClientReport"
+          description: |
+            Détails du nouveau client créé depuis la visite ; `null` pour un
+            client existant du référentiel ERP.
         location:
           $ref: "#/components/schemas/Location"
         contactRole:

@@ -12,6 +12,7 @@ import {
   ResellerSite,
 } from "@/types/rvt.types";
 import { downloadPdf } from "@/utils/pdf-download";
+import { formatPlafond, toNewClientDraft } from "@/utils/rvt-client";
 import {
   formatDuration,
   normalizeVisitCategories,
@@ -25,7 +26,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
 
 export default function RvtDetailsScreen() {
   const router = useRouter();
@@ -52,14 +52,14 @@ export default function RvtDetailsScreen() {
 
   const handleDownloadPdf = () => {
     if (!report) return;
-    if (report.version > 1) {
-      Toast.show({
-        type: "info",
-        text1: "Visite modifiée",
-        text2: "Seule la dernière version peut être exportée.",
-      });
-      return;
-    }
+    // if (report.version > 1) {
+    //   Toast.show({
+    //     type: "info",
+    //     text1: "Visite modifiée",
+    //     text2: "Seule la dernière version peut être exportée.",
+    //   });
+    //   return;
+    // }
     downloadPdf(
       `${getApiUrl()}/api/rounds/visit_pdf.php?id=${report.visitId || report.id}`,
       `visite-${report.visitId || report.id}`,
@@ -75,14 +75,21 @@ export default function RvtDetailsScreen() {
       roundId: report.roundId,
       startedAt: report.startedAt,
     });
+    const newClientReport = report.newClient ?? null;
     store.hydrateFromReport({
-      client: {
-        id: Number(report.client?.id) || 0,
-        societe: report.client?.name || "",
-        ville: report.client?.city || "",
-        telephone: "",
-        adresse: "",
-      },
+      client: newClientReport
+        ? null
+        : {
+            id: Number(report.client?.id) || 0,
+            societe: report.client?.name || "",
+            ville: report.client?.city || "",
+            telephone: report.client?.phone || "",
+            adresse: "",
+          },
+      clientMode: newClientReport ? "new" : "existing",
+      newClient: newClientReport
+        ? toNewClientDraft(newClientReport)
+        : undefined,
       location: report.location,
       contactRole: report.contactRole,
       produit_concerne: report.produitConcerne ?? [],
@@ -173,6 +180,8 @@ export default function RvtDetailsScreen() {
   const productCategories = refData?.productCategories ?? [];
   const categoryPairs = normalizeVisitCategories(report);
   const competitors = report.competitors ?? [];
+  const newClient = report.newClient ?? null;
+  const clientPhone = newClient?.telephone || report.client?.phone || null;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -186,11 +195,63 @@ export default function RvtDetailsScreen() {
             label="Client"
             value={report.client?.name || "-"}
           />
+          {newClient ? (
+            <>
+              <DetailRow
+                icon="user-tag"
+                label="Type client"
+                value={
+                  newClient.typeClient === "entreprise"
+                    ? "Entreprise"
+                    : "Particulier"
+                }
+              />
+              {newClient.typeClient === "entreprise" &&
+              newClient.raisonSociale ? (
+                <DetailRow
+                  icon="building"
+                  label="Raison sociale"
+                  value={newClient.raisonSociale}
+                />
+              ) : null}
+              {newClient.typeClient === "particulier" ? (
+                <>
+                  {newClient.civilite ? (
+                    <DetailRow
+                      icon="user"
+                      label="Civilité"
+                      value={newClient.civilite}
+                    />
+                  ) : null}
+                  {newClient.nom ? (
+                    <DetailRow icon="user" label="Nom" value={newClient.nom} />
+                  ) : null}
+                  {newClient.prenom ? (
+                    <DetailRow
+                      icon="user"
+                      label="Prénom"
+                      value={newClient.prenom}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
           <DetailRow
             icon="map-marker-alt"
             label="Ville"
-            value={report.client?.city || "-"}
+            value={report.client?.city || newClient?.ville || "-"}
           />
+          {clientPhone ? (
+            <DetailRow icon="phone" label="Téléphone" value={clientPhone} />
+          ) : null}
+          {newClient && typeof newClient.plafond === "number" ? (
+            <DetailRow
+              icon="coins"
+              label="Plafond"
+              value={formatPlafond(newClient.plafond)}
+            />
+          ) : null}
           <DetailRow
             icon="barcode"
             label="Client code"

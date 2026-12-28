@@ -62,9 +62,10 @@ Ce premier écran prépare la visite.
     **Particulier**), puis :
     - Entreprise : **raison sociale** ;
     - Particulier : **civilité** (M / Mme), **nom**, **prénom** ;
-    - **plafond** en DH (nombre décimal, 0 autorisé) ;
+    - **plafond** en DH, facultatif (nombre décimal, 0 autorisé) ;
     - **ville** choisie dans la liste des villes de l'API ;
-    - **téléphone** au format international (ex. `+212612345678`).
+    - **téléphone** au format international, prérempli avec le préfixe
+      `+212` (ex. `+212612345678`).
     Le client est créé automatiquement et atomiquement avec la visite lors de
     l'enregistrement (création ou modification) ;
 - le **rôle du contact rencontré** (Gérant, Acheteur, Commercial, Responsable
@@ -281,7 +282,10 @@ session.
 
 La consultation d'un rapport affiche l'ensemble des données saisies :
 
-- client et visite (code, ville, commercial, contact, statut GPS) ;
+- client et visite (code, ville, commercial, contact, statut GPS) ; pour un
+  client créé depuis la visite, le détail complet est lu dans le champ
+  `newClient` du rapport : type de client, raison sociale ou
+  civilité/nom/prénom, ville, plafond en DH (si renseigné) et téléphone ;
 - profil terrain (activité, niveau, service de découpe, équipements, taille) ;
 - chantier (type, phase, photo du panneau) ;
 - activités industrielles ;
@@ -333,7 +337,7 @@ Ces fonctions restent locales au téléphone et n'appellent aucun endpoint :
 ## 10. Résumé du cycle de vie d'une visite
 
 1. Le commercial ouvre le module → sa **tournée** est récupérée ou créée.
-2. Il sélectionne un **client existant** (recherche ERP) ou saisit un **nouveau client** (entreprise ou particulier, plafond, ville, téléphone international) ; sa localisation est capturée.
+2. Il sélectionne un **client existant** (recherche ERP) ou saisit un **nouveau client** (entreprise ou particulier, plafond facultatif, ville, téléphone international) ; sa localisation est capturée.
 3. Il renseigne les étapes **Profil**, **Marché**, **Opportunité**.
 4. Il conclut avec le **résultat** et la **prochaine action**, ajoute une note
    et des photos.

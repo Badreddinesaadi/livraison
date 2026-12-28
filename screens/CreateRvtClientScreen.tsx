@@ -49,7 +49,7 @@ export default function CreateRvtClientScreen() {
 
   const { data: villes, isLoading: isLoadingVilles } = useQuery({
     queryKey: ["villes", "full-list"],
-    queryFn: ListVilles,
+    queryFn: () => ListVilles(),
     enabled: store.clientMode === "new",
   });
 
@@ -314,14 +314,13 @@ export default function CreateRvtClientScreen() {
                   ) : null}
 
                   <RvtTextInput
-                    label="Plafond (DH)"
+                    label="Plafond (DH) (facultatif)"
                     value={store.newClient.plafond}
                     onChangeText={(value) =>
                       store.updateNewClient({ plafond: value })
                     }
                     keyboardType="decimal-pad"
                     placeholder="0"
-                    required
                   />
 
                   <RvtSelectorField
