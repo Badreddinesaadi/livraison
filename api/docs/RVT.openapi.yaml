@@ -118,6 +118,36 @@ paths:
         "401":
           $ref: "#/components/responses/NonAutorise"
 
+  /api/ville/ville.php:
+    get:
+      tags: [Données de référence]
+      operationId: listVilles
+      summary: Récupérer la liste des villes
+      description: |
+        Point d'entrée PHP unique `/api/ville/ville.php`. Retourne la liste
+        complète des villes (sans pagination) avec l'enveloppe `status`/`data`.
+        Utilisée notamment pour la saisie de la ville d'un nouveau client.
+      responses:
+        "200":
+          description: Liste des villes
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, data]
+                properties:
+                  status:
+                    type: boolean
+                    description: true si l'opération a réussi, false sinon.
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Ville"
+        "401":
+          $ref: "#/components/responses/NonAutorise"
+
   /api/homescreen/rapport_terrain.php:
     get:
       tags: [Données de référence]
@@ -338,9 +368,14 @@ paths:
       description: |
         Point d'entrée PHP unique `/api/rounds/visits.php`. Sans
         paramètre `action`, crée le rapport : `roundId` est attendu dans le
-        corps de la requête et `idempotencyKey` dans l'URL. La requête est
-        rejetée lorsque la tournée est clôturée (409 `ROUND_CLOSED`). La même
-        clé d'idempotence pour la même tournée rejoue la création sans doublon.
+        corps de la requête et `idempotencyKey` dans l'URL. Le client est
+        désigné soit par `clientId` (client ERP existant), soit par
+        `newClient` (création atomique d'un nouveau client dans la même
+        transaction). Les deux champs sont mutuellement exclusifs : exactement
+        l'un des deux est requis (422 sinon). La requête est rejetée lorsque
+        la tournée est clôturée (409 `ROUND_CLOSED`). La même clé d'idempotence
+        pour la même tournée rejoue la création sans doublon et sans recréer
+        de client.
       parameters:
         - name: idempotencyKey
           in: query
@@ -489,7 +524,10 @@ paths:
         Appel réel : `PATCH /api/rounds/visits.php?id={visitId}`.
         Incrémente la version du rapport. Le client doit envoyer dans `If-Match`
         la version lue précédemment afin d'éviter les mises à jour perdues
-        (409 `VERSION_MISMATCH`).
+        (409 `VERSION_MISMATCH`). Le client de la visite peut être modifié via
+        `clientId` (client existant) ou `newClient` (création atomique puis
+        rattachement) ; les deux champs sont mutuellement exclusifs. S'ils sont
+        tous deux absents, le client courant est conservé.
       parameters:
         - name: id
           in: query
@@ -1014,6 +1052,65 @@ components:
         activite_nom:
           type: string
           description: Nom de l'activité du client
+
+    NewClient:
+      type: object
+      description: |
+        Nouveau client créé atomiquement avec la visite. Utilisé en alternative
+        à `clientId` (mutuellement exclusif). Le serveur crée le client dans le
+        référentiel ERP puis le rattache à la visite dans la même transaction.
+      required: [typeClient, plafond, villeId, telephone]
+      properties:
+        typeClient:
+          type: string
+          enum: [entreprise, particulier]
+          description: Type de client créé
+        raisonSociale:
+          type: string
+          maxLength: 200
+          description: Requis si `typeClient` vaut `Entreprise`
+          example: "SARL BOIS ATLAS"
+        civilite:
+          type: string
+          enum: [M, Mme]
+          description: Requis si `typeClient` vaut `particulier`
+        nom:
+          type: string
+          maxLength: 200
+          description: Requis si `typeClient` vaut `particulier`
+        prenom:
+          type: string
+          maxLength: 200
+          description: Requis si `typeClient` vaut `particulier`
+        plafond:
+          type: number
+          format: double
+          minimum: 0
+          description: Plafond client en DH (0 autorisé)
+          example: 15000.5
+        villeId:
+          type: integer
+          description: Identifiant de la ville (liste `GET /api/ville/ville.php`)
+          example: 12
+        telephone:
+          type: string
+          pattern: '^\+[1-9]\d{7,14}$'
+          description: Téléphone au format international E.164
+          example: "+212612345678"
+
+    Ville:
+      type: object
+      additionalProperties: false
+      required: [id, designation]
+      properties:
+        id:
+          type: integer
+          description: Identifiant de la ville
+          example: 12
+        designation:
+          type: string
+          description: Nom de la ville
+          example: "CASABLANCA"
 
     Client:
       type: object
@@ -1721,7 +1818,13 @@ components:
       properties:
         clientId:
           type: integer
-          description: Identifiant du client ERP visité
+          description: |
+            Identifiant du client ERP visité. À la création, requis si
+            `newClient` est absent ; mutuellement exclusif avec `newClient`.
+            En mise à jour, si `clientId` et `newClient` sont tous deux
+            absents, le client courant est conservé.
+        newClient:
+          $ref: "#/components/schemas/NewClient"
         startedAt:
           type: string
           format: date-time
@@ -1864,15 +1967,22 @@ components:
       allOf:
         - $ref: "#/components/schemas/VisitFields"
         - type: object
-          required:
-            [roundId, clientId, startedAt, location, opportunity, results]
+          required: [roundId, startedAt, location, opportunity, results]
+          oneOf:
+            - required: [clientId]
+            - required: [newClient]
           properties:
             roundId:
               type: integer
               description: Id de la tournée en cours à laquelle rattacher la visite
 
     VisitPatch:
-      description: Champs de visite modifiables. Les propriétés omises conservent leur valeur courante.
+      description: |
+        Champs de visite modifiables. Les propriétés omises conservent leur
+        valeur courante. `clientId` et `newClient` sont mutuellement exclusifs :
+        fournir `newClient` crée le client et rattache la visite, fournir
+        `clientId` rattache un client existant, ne fournir aucun des deux
+        conserve le client courant.
       allOf:
         - $ref: "#/components/schemas/VisitFields"
 

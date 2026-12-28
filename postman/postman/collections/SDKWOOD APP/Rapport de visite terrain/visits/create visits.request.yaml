@@ -1,12 +1,32 @@
 $kind: http-request
-url: "{{BACKEND_URL}}/api/rounds/rounds.php"
+url: "{{BACKEND_URL}}/api/rounds/visits.php?idempotencyKey={{$guid}}"
 method: POST
 headers:
   login_token: SDKWOOD
   code_token: SDKWOOD/2026@!!
   content_type: application/json
+queryParams:
+  idempotencyKey: "{{$guid}}"
 body:
   type: json
-  content: ""
+  content: |-
+    {
+      "roundId": 3,
+      "newClient": {
+        "typeClient": "Entreprise",
+        "raisonSociale": "SARL BOIS ATLAS",
+        "plafond": 15000.5,
+        "villeId": 12,
+        "telephone": "+212612345678"
+      },
+      "startedAt": "2026-03-26T10:30:00.000Z",
+      "location": {
+        "status": "GPS_UNAVAILABLE"
+      },
+      "opportunity": {
+        "detected": false
+      },
+      "results": ["RAS"]
+    }
 settings: {}
 order: 2000

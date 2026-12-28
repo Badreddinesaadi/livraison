@@ -72,7 +72,7 @@ export const RvtTextInput = ({
   onChangeText: (text: string) => void;
   placeholder?: string;
   multiline?: boolean;
-  keyboardType?: "numeric" | "decimal-pad" | "default";
+  keyboardType?: "numeric" | "decimal-pad" | "phone-pad" | "default";
   maxLength?: number;
   required?: boolean;
   editable?: boolean;

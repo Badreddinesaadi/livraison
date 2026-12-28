@@ -23,6 +23,10 @@ import { useCreateVisitStore } from "@/stores/create-visit.store";
 import { useRvtCameraStore } from "@/stores/rvt-camera.store";
 import { useRvtSheetStore } from "@/stores/rvt-sheet.store";
 import { VisitCreate, VisitPatch } from "@/types/rvt.types";
+import {
+  toNewClientInput,
+  validateNewClientDraft,
+} from "@/utils/rvt-client";
 import { rvtPhotoUrl } from "@/utils/rvt-format";
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -174,6 +178,7 @@ export default function CreateRvtActionScreen() {
       }
       queryClient.invalidateQueries({ queryKey: ["visits"] });
       queryClient.invalidateQueries({ queryKey: ["rounds"] });
+      queryClient.invalidateQueries({ queryKey: ["clients", "full-list"] });
       Toast.show({
         type: "success",
         text1: isEdit ? "Rapport modifié" : "Visite validée",
@@ -220,10 +225,14 @@ export default function CreateRvtActionScreen() {
     )?.code;
     const categories = store.categories.length ? store.categories : undefined;
     const lastCategory = categories?.[categories.length - 1];
+    const clientPayload =
+      store.clientMode === "new"
+        ? { newClient: toNewClientInput(store.newClient) }
+        : { clientId: store.client?.id };
 
     return {
       roundId: Number(roundId),
-      clientId: store.client ? store.client.id : 0,
+      ...clientPayload,
       startedAt: store.startedAt?.toISOString() ?? new Date().toISOString(),
       completedAt: new Date().toISOString(),
       location: store.location ?? { status: "GPS_UNAVAILABLE" },
@@ -307,7 +316,17 @@ export default function CreateRvtActionScreen() {
   };
 
   const handleSubmit = async () => {
-    if (!store.client) {
+    if (store.clientMode === "new") {
+      const error = validateNewClientDraft(store.newClient);
+      if (error) {
+        Toast.show({
+          type: "error",
+          text1: "Nouveau client incomplet",
+          text2: error,
+        });
+        return;
+      }
+    } else if (!store.client) {
       Toast.show({
         type: "error",
         text1: "Client requis",

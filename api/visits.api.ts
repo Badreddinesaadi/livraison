@@ -40,7 +40,7 @@ export const listVisits = async ({
     pathname: "/api/rounds/visits.php",
     method: "GET",
     searchParams: { roundId, page, perPage, sort },
-    isDebug: false,
+    isDebug: true,
     withPagination: true,
   });
 

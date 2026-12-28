@@ -3,6 +3,7 @@ import {
   ContactRole,
   ErpClient,
   Location,
+  NewClientDraft,
   NextAction,
   ObservedBrandInput,
   ObservedProductInput,
@@ -16,7 +17,10 @@ import {
   VisitPhoto,
   VisitResult,
 } from "@/types/rvt.types";
+import { createEmptyNewClientDraft } from "@/utils/rvt-client";
 import { create } from "zustand";
+
+export type ClientMode = "existing" | "new";
 
 export type PendingVisitPhoto = {
   uri: string;
@@ -34,6 +38,8 @@ type CreateVisitState = {
   startedAt: Date | null;
     categories: ProductCategoriesJson[];
   client: ErpClient | null;
+  clientMode: ClientMode;
+  newClient: NewClientDraft;
   location: Location | null;
   contactRole: ContactRole | null;
   contactOther: string;
@@ -86,6 +92,9 @@ type CreateVisitState = {
   setSignPhotoDeleted: (deleted: boolean) => void;
 
   setClient: (client: ErpClient | null) => void;
+  setClientMode: (clientMode: ClientMode) => void;
+  updateNewClient: (patch: Partial<NewClientDraft>) => void;
+  resetNewClient: () => void;
   setLocation: (location: Location | null) => void;
   setContactRole: (contactRole: ContactRole | null) => void;
   setContactOther: (contactOther: string) => void;
@@ -208,6 +217,8 @@ const initialState = {
   startedAt: null,
 
   client: null as ErpClient | null,
+  clientMode: "existing" as ClientMode,
+  newClient: createEmptyNewClientDraft(),
   location: null as Location | null,
   contactRole: null as ContactRole | null,
   contactOther: "",
@@ -258,6 +269,10 @@ export const useCreateVisitStore = create<CreateVisitState>((set) => ({
   ...initialState,
 
   setClient: (client) => set({ client }),
+  setClientMode: (clientMode) => set({ clientMode }),
+  updateNewClient: (patch) =>
+    set((state) => ({ newClient: { ...state.newClient, ...patch } })),
+  resetNewClient: () => set({ newClient: createEmptyNewClientDraft() }),
   setLocation: (location) => set({ location }),
   setContactRole: (contactRole) => set({ contactRole }),
   setContactOther: (contactOther) => set({ contactOther }),
@@ -268,6 +283,7 @@ export const useCreateVisitStore = create<CreateVisitState>((set) => ({
   resetVisitFields: () =>
     set((state) => ({
       ...initialState,
+      newClient: createEmptyNewClientDraft(),
       roundId: state.roundId,
       startedAt: null,
     })),
@@ -421,10 +437,14 @@ export const useCreateVisitStore = create<CreateVisitState>((set) => ({
       version: data.version,
       roundId: data.roundId,
       startedAt: new Date(data.startedAt),
+      clientMode: "existing",
+      newClient: createEmptyNewClientDraft(),
     }),
   hydrateFromReport: (report) =>
     set({
       ...report,
+      clientMode: "existing",
+      newClient: createEmptyNewClientDraft(),
       nextActionDueAt: report.nextActionDueAt
         ? new Date(report.nextActionDueAt)
         : null,

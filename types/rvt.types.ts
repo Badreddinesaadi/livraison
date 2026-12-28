@@ -119,6 +119,33 @@ export type NextAction =
   | "Revisiter"
   | "Aucune";
 
+export type ClientType = "entreprise" | "particulier";
+
+export type Civilite = "M" | "Mme";
+
+export type NewClientInput = {
+  typeClient: ClientType;
+  raisonSociale?: string;
+  civilite?: Civilite;
+  nom?: string;
+  prenom?: string;
+  plafond: number;
+  villeId: number;
+  telephone: string;
+};
+
+export type NewClientDraft = {
+  typeClient: ClientType | null;
+  raisonSociale: string;
+  civilite: Civilite | null;
+  nom: string;
+  prenom: string;
+  plafond: string;
+  villeId: number | null;
+  ville: string;
+  telephone: string;
+};
+
 export type ErpClient = {
   id: number;
   societe: string;
@@ -334,6 +361,7 @@ export type VisitPhoto = {
 
 export type VisitFields = {
   clientId?: number;
+  newClient?: NewClientInput;
   startedAt?: string;
   completedAt?: string;
   location?: Location;
@@ -373,7 +401,6 @@ export type VisitFields = {
 
 export type VisitCreate = VisitFields & {
   roundId: number;
-  clientId: number;
   startedAt: string;
   location: Location;
   opportunity: OpportunityInput;

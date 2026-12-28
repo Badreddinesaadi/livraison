@@ -54,9 +54,19 @@ Ce premier écran prépare la visite.
 - une **carte de localisation** avec le statut GPS (validé / refusé / non
   disponible / délai dépassé), la latitude/longitude et la précision ; un
   bouton « Réessayer » relance la capture ;
-- un **champ de recherche de client** (par nom, code, ville ou catégorie) avec
-  la liste des correspondances et le détail du client retenu (code, ville,
-  commercial affecté, catégorie) ;
+- un choix **Client existant / Nouveau client** :
+  - **Client existant** : champ de recherche de client (par nom, code, ville
+    ou catégorie) avec la liste des correspondances et le détail du client
+    retenu (code, ville, téléphone, commercial affecté) ;
+  - **Nouveau client** : saisie du type de client (**Entreprise** ou
+    **Particulier**), puis :
+    - Entreprise : **raison sociale** ;
+    - Particulier : **civilité** (M / Mme), **nom**, **prénom** ;
+    - **plafond** en DH (nombre décimal, 0 autorisé) ;
+    - **ville** choisie dans la liste des villes de l'API ;
+    - **téléphone** au format international (ex. `+212612345678`).
+    Le client est créé automatiquement et atomiquement avec la visite lors de
+    l'enregistrement (création ou modification) ;
 - le **rôle du contact rencontré** (Gérant, Acheteur, Commercial, Responsable
   production, Responsable chantier, Autre) ;
 - le **niveau d'activité** observé (Faible / Moyen / Fort).
@@ -64,13 +74,16 @@ Ce premier écran prépare la visite.
 **Fonctionnalités mobilisées :**
 
 - géolocalisation du téléphone ;
-- recherche dans le référentiel clients.
+- recherche dans le référentiel clients ;
+- création d'un nouveau client rattaché à la visite.
 
 **Points d'entrée API associés :**
 | Fonction | Endpoint |
 | --- | --- |
 | Identifier le commercial connecté | `GET /me` |
 | Récupérer la liste des clients ERP | `GET /api/users/clients.php` |
+| Récupérer la liste des villes | `GET /api/ville/ville.php` |
+| Créer le client avec la visite (champ `newClient`) | `POST /api/rounds/visits.php` / `PATCH /api/rounds/visits.php?id={visitId}` |
 
 ---
 
@@ -183,7 +196,7 @@ Cet écran conclut la visite et définit le suivi.
 **Points d'entrée API associés :**
 | Fonction | Endpoint |
 | --- | --- |
-| Soumettre le rapport de visite | `POST /api/rounds/visits.php?idempotencyKey=...` (roundId dans le corps) |
+| Soumettre le rapport de visite | `POST /api/rounds/visits.php?idempotencyKey=...` (roundId dans le corps ; `clientId` pour un client existant ou `newClient` pour une création atomique) |
 | Envoyer et traiter une photo | `POST /api/rounds/visits.php?action=addPhoto&id={visitId}` |
 | Retirer une photo | `DELETE /api/rounds/visits.php?action=deletePhoto&id={visitId}&photoId={photoId}` |
 
@@ -233,7 +246,7 @@ Cette vue regroupe le tableau de bord, l'historique.
 | --- | --- |
 | Rechercher / paginer les visites | `GET /api/rounds/visits.php?roundId=...` |
 | Consulter un rapport | `GET /api/rounds/visits.php?id={visitId}` |
-| Mettre à jour un rapport | `PATCH /api/rounds/visits.php?id={visitId}` |
+| Mettre à jour un rapport | `PATCH /api/rounds/visits.php?id={visitId}` (`clientId` ou `newClient` exclusifs ; absents = client courant conservé) |
 | Obtenir les indicateurs du tableau de bord | `GET /api/rounds/analytics.php` |
 
 ---
@@ -288,6 +301,8 @@ La consultation d'un rapport affiche l'ensemble des données saisies :
 | Fonctionnalité                           | Écran / zone    | Endpoint                                                 | Méthode    |
 | ---------------------------------------- | --------------- | -------------------------------------------------------- | ---------- |
 | Récupération de la liste des clients     | Étape 1         | `/api/users/clients.php`                                 | GET        |
+| Récupération de la liste des villes      | Étape 1         | `/api/ville/ville.php`                                   | GET        |
+| Création d'un nouveau client avec la visite | Étape 1 / 5   | `/api/rounds/visits.php` (`newClient`)                   | POST / PATCH |
 | Catalogue, marques, concurrents, options | Étapes 2, 3, 4  | `/api/homescreen/rapport_terrain.php`                    | GET        |
 | Tournée en cours                         | Bandeau tournée | `/api/rounds/rounds.php`                                 | GET / POST |
 | Détail d'une tournée                     | Tournée         | `/api/rounds/rounds.php?id=`                             | GET        |
@@ -318,7 +333,7 @@ Ces fonctions restent locales au téléphone et n'appellent aucun endpoint :
 ## 10. Résumé du cycle de vie d'une visite
 
 1. Le commercial ouvre le module → sa **tournée** est récupérée ou créée.
-2. Il sélectionne un **client** (recherche ERP) et sa localisation est capturée.
+2. Il sélectionne un **client existant** (recherche ERP) ou saisit un **nouveau client** (entreprise ou particulier, plafond, ville, téléphone international) ; sa localisation est capturée.
 3. Il renseigne les étapes **Profil**, **Marché**, **Opportunité**.
 4. Il conclut avec le **résultat** et la **prochaine action**, ajoute une note
    et des photos.
